@@ -1,7 +1,13 @@
 import { Admin } from "./model.js";
 
+export function normaliseIdentifier(identifier) {
+  const value = String(identifier || "").trim();
+  return value.includes("@") ? value.toLowerCase() : value;
+}
+
 export async function findAdminByEmailOrPhone(identifier) {
-  const query = { $or: [{ email: identifier }, { phone: identifier }] };
+  const value = String(identifier || "").trim();
+  const query = { $or: [{ email: value.toLowerCase() }, { phone: value }] };
   return Admin.findOne(query).exec();
 }
 
@@ -10,20 +16,37 @@ export async function findAdminByGoogleId(googleId) {
 }
 
 export async function findAdminByEmail(email) {
-  return Admin.findOne({ email }).exec();
+  return Admin.findOne({ email: String(email || "").trim().toLowerCase() }).exec();
 }
 
 export async function createAdmin({ email, phone, passwordHash, googleId, name, avatar }) {
-  const doc = new Admin({ email, phone, passwordHash, googleId, name, avatar });
+  const doc = new Admin({
+    email: email ? email.toLowerCase() : undefined,
+    phone,
+    passwordHash,
+    googleId,
+    name,
+    avatar
+  });
   return doc.save();
 }
 
 export async function updateAdminGoogleId(adminId, googleId, avatar) {
-  return Admin.findByIdAndUpdate(adminId, { googleId, avatar }, { new: true }).exec();
+  return Admin.findByIdAndUpdate(adminId, { googleId, avatar }, { returnDocument: "after" }).exec();
 }
 
 export async function updateAdminPassword(adminId, passwordHash) {
-  return Admin.findByIdAndUpdate(adminId, { passwordHash }, { new: true }).exec();
+  // Also clears any pending reset token and bumps tokenVersion so tokens
+  // issued before the reset are rejected immediately.
+  return Admin.findByIdAndUpdate(
+    adminId,
+    {
+      passwordHash,
+      $inc: { tokenVersion: 1 },
+      $unset: { resetTokenHash: "", resetTokenExpiry: "" }
+    },
+    { returnDocument: "after" }
+  ).exec();
 }
 
 export async function getAdminById(adminId) {
@@ -35,9 +58,9 @@ export async function findAdminByResetTokenHash(hash) {
 }
 
 export async function updateAdminResetToken(adminId, resetTokenHash, resetTokenExpiry) {
-  return Admin.findByIdAndUpdate(adminId, { resetTokenHash, resetTokenExpiry }, { new: true }).exec();
+  return Admin.findByIdAndUpdate(adminId, { resetTokenHash, resetTokenExpiry }, { returnDocument: "after" }).exec();
 }
 
 export async function clearAdminResetToken(adminId) {
-  return Admin.findByIdAndUpdate(adminId, { $unset: { resetTokenHash: "", resetTokenExpiry: "" } }, { new: true }).exec();
+  return Admin.findByIdAndUpdate(adminId, { $unset: { resetTokenHash: "", resetTokenExpiry: "" } }, { returnDocument: "after" }).exec();
 }

@@ -1,9 +1,14 @@
 import slugify from "slugify";
 import { createProject, deleteProject, getProjectBySlug, listAllProjects, listPublicProjects, updateProject, setProjectPublished, setProjectFeatured, reorderProjects } from "./repository.js";
 import { logger } from "../../middleware/error.js";
+import { or404 } from "../../lib/http.js";
 
 function makeSlug(title) {
-  return slugify(title, { lower: true, strict: true });
+  return slugify(title || "", { lower: true, strict: true }) || `project-${Date.now().toString(36)}`;
+}
+
+function withId(doc) {
+  return doc ? { ...doc.toObject(), id: doc._id.toString() } : null;
 }
 
 export async function listPublic() {
@@ -35,6 +40,7 @@ export async function getPublicBySlug(slug) {
     descriptionMarkdown: p.descriptionMarkdown,
     techStack: p.techStack,
     status: p.status,
+    featured: p.featured,
     images: p.images,
     githubUrl: p.githubUrl,
     demoUrl: p.demoUrl,
@@ -58,7 +64,7 @@ export async function adminCreate(data) {
   try {
     const slug = data.slug || makeSlug(data.title);
     const project = await createProject({ ...data, slug });
-    return { ...project.toObject(), id: project._id.toString() };
+    return withId(project);
   } catch (err) {
     logger.error({ err }, "Error in adminCreate");
     throw err;
@@ -66,30 +72,32 @@ export async function adminCreate(data) {
 }
 
 export async function adminUpdate(id, data) {
-  const next = { ...data };
-  if (data.title && !data.slug) next.slug = makeSlug(data.title);
-  const project = await updateProject(id, next);
-  return { ...project.toObject(), id: project._id.toString() };
+  // Strip undefined keys so Mongoose doesn't unset fields that weren't sent
+  const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+  if (clean.title && !clean.slug) clean.slug = makeSlug(clean.title);
+  const project = or404(await updateProject(id, clean), "Project not found");
+  return withId(project);
 }
 
-export function adminDelete(id) {
-  return deleteProject(id);
+export async function adminDelete(id) {
+  const removed = await deleteProject(id);
+  or404(removed, "Project not found");
 }
 
-export function adminPublish(id) {
-  return setProjectPublished(id, true);
+export async function adminPublish(id) {
+  return withId(or404(await setProjectPublished(id, true), "Project not found"));
 }
 
-export function adminUnpublish(id) {
-  return setProjectPublished(id, false);
+export async function adminUnpublish(id) {
+  return withId(or404(await setProjectPublished(id, false), "Project not found"));
 }
 
-export function adminFeature(id) {
-  return setProjectFeatured(id, true);
+export async function adminFeature(id) {
+  return withId(or404(await setProjectFeatured(id, true), "Project not found"));
 }
 
-export function adminUnfeature(id) {
-  return setProjectFeatured(id, false);
+export async function adminUnfeature(id) {
+  return withId(or404(await setProjectFeatured(id, false), "Project not found"));
 }
 
 export function adminReorder(idOrder) {

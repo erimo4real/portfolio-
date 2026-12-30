@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api, getApiUrl } from "../../lib/api.js";
+import { api, getApiUrl, getApiError } from "../../lib/api.js";
 import { AdminHeader, Field } from "../../features/admin/ui/adminKit.jsx";
 import { User } from "../../shared/components/Icons.jsx";
 
@@ -57,7 +57,7 @@ export default function ProfileAdmin() {
       setImagePreview(null);
       alert("Profile saved!");
     } catch (err) {
-      alert(`Error: ${err.response?.data?.message || err.message}`);
+      alert(`Error: ${getApiError(err, "Could not save profile")}`);
     } finally {
       setSaving(false);
     }

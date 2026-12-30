@@ -10,4 +10,6 @@ const ContactSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+ContactSchema.index({ read: 1, createdAt: -1 });
+
 export const ContactMessage = mongoose.model("ContactMessage", ContactSchema);

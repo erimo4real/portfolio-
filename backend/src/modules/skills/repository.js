@@ -30,7 +30,7 @@ export function createSkill(data) {
 }
 
 export function updateSkill(id, data) {
-  return Skill.findByIdAndUpdate(id, data, { new: true }).exec();
+  return Skill.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
 }
 
 export function deleteSkill(id) {

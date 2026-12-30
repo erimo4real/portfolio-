@@ -16,12 +16,16 @@ export function createOrUpdateProfile(adminId, data) {
   return Profile.findOneAndUpdate(
     { adminId },
     { $set: { ...data, adminId } },
-    { new: true, upsert: true, runValidators: true }
+    { returnDocument: "after", upsert: true, runValidators: true }
   ).exec();
 }
 
 export function updateProfile(id, data) {
-  return Profile.findByIdAndUpdate(id, data, { new: true }).exec();
+  return Profile.findByIdAndUpdate(id, data, { returnDocument: "after", runValidators: true }).exec();
+}
+
+export function publishExclusively(id) {
+  return Profile.updateMany({ _id: { $ne: id } }, { $set: { status: "draft" } }).exec();
 }
 
 export async function listProfiles(opts = {}) {

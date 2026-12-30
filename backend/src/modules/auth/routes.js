@@ -1,42 +1,56 @@
 // Authentication routes module
 // Handles login, logout, password reset, and session verification
 import express from "express";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import { login, bootstrapAdmin, requestPasswordReset, resetPassword, googleLogin } from "./service.js";
+import { login, requestPasswordReset, resetPassword, googleLogin } from "./service.js";
 import { getAdminById } from "./repository.js";
 import { z } from "zod";
 import { validate } from "../../middleware/validate.js";
-import { requireAdmin } from "../../middleware/auth.js";
+import { requireAdmin, extractToken } from "../../middleware/auth.js";
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
-const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET;
-const GOOGLE_CALLBACK_URL = process.env.GOOGLE_CALLBACK_URL || "http://localhost:4000/auth/google/callback";
+const isProduction = () => process.env.NODE_ENV === "production";
+const frontendUrl = () => (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
+const googleCallbackUrl = () =>
+  process.env.GOOGLE_CALLBACK_URL || "http://localhost:4000/api/auth/google/callback";
+const isGoogleConfigured = () =>
+  Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
-if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
+function authCookieOptions(maxAge) {
+  const prod = isProduction();
+  const options = {
+    httpOnly: true,
+    secure: prod,
+    sameSite: prod ? "none" : "lax",
+    path: "/"
+  };
+  if (maxAge) options.maxAge = maxAge;
+  return options;
+}
+
+if (isGoogleConfigured()) {
   passport.use(new GoogleStrategy({
-    clientID: GOOGLE_CLIENT_ID,
-    clientSecret: GOOGLE_CLIENT_SECRET,
-    callbackURL: GOOGLE_CALLBACK_URL
+    clientID: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    callbackURL: googleCallbackUrl()
   }, async (accessToken, refreshToken, profile, done) => {
     try {
       const result = await googleLogin(profile);
       return done(null, result);
-    } catch (err) {
-      return done(err);
+    } catch {
+      // Unauthorised Google accounts fall through to failureRedirect
+      return done(null, false);
     }
   }));
 }
 
-passport.serializeUser((user, done) => done(null, user));
-passport.deserializeUser((obj, done) => done(null, obj));
-
 // Export authentication router
 export const authRouter = express.Router();
 
-const identifierSchema = z.string().min(3).refine(
-  val => val.includes("@") || /^\+?[\d\s\-()]{7,}$/.test(val),
+const identifierSchema = z.string().trim().min(3).refine(
+  val => (val.includes("@") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) || /^\+?[\d\s\-()]{7,}$/.test(val),
   { message: "Identifier must be a valid email or phone number" }
 );
 
@@ -53,21 +67,9 @@ authRouter.post("/login", validate(loginBody), async (req, res, next) => {
   try {
     const { identifier, password, rememberMe } = req.body;
     const result = await login(identifier, password, rememberMe);
-    
-    const isProduction = process.env.NODE_ENV === "production";
-    const cookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? "none" : "lax",
-      path: "/"
-    };
-    
-    if (rememberMe) {
-      cookieOptions.maxAge = 7 * 24 * 60 * 60 * 1000;
-    }
-    
-    res.cookie("auth_token", result.token, cookieOptions);
-    
+
+    res.cookie("auth_token", result.token, authCookieOptions(rememberMe ? 7 * 24 * 60 * 60 * 1000 : undefined));
+
     res.json({ success: true, admin: result.admin });
   } catch (err) {
     next(err);
@@ -80,6 +82,7 @@ const registerBody = z.object({
   name: z.string().min(1).optional()
 });
 
+// Admin-only: create another admin account
 authRouter.post("/register", requireAdmin, validate(registerBody), async (req, res, next) => {
   try {
     const { identifier, password, name } = req.body;
@@ -96,116 +99,113 @@ const forgotPasswordBody = z.object({
 });
 
 // POST /forgot-password - Send password reset email
-// Takes identifier and sends reset link to user
+// Always returns the same message so accounts cannot be enumerated
 authRouter.post("/forgot-password", validate(forgotPasswordBody), async (req, res, next) => {
   try {
-    const { identifier } = req.body;
-    const result = await requestPasswordReset(identifier);
-    res.json(result); // Return reset request result
+    const result = await requestPasswordReset(req.body.identifier);
+    res.json(result);
   } catch (err) {
-    next(err); // Pass error to error handler
+    next(err);
   }
 });
 
-// Validation schema for reset password request
-// token: reset token from email
-// password: new password (min 6 chars)
 const resetPasswordBody = z.object({
-  token: z.string(),
+  token: z.string().min(1),
   password: z.string().min(8)
 });
 
 // POST /reset-password - Update user password
-// Verifies reset token and updates password
 authRouter.post("/reset-password", validate(resetPasswordBody), async (req, res, next) => {
   try {
     const { token, password } = req.body;
     const result = await resetPassword(token, password);
-    res.json(result); // Return reset result
+    res.json(result);
   } catch (err) {
-    next(err); // Pass error to handler
+    next(err);
   }
 });
 
-// GET /me - Verify current session
-// Checks auth token and returns admin info if valid
+// GET /me - Verify current session (cookie or Bearer token)
 authRouter.get("/me", async (req, res, next) => {
   try {
-    const token = req.cookies?.auth_token;
-    if (!token) {
-      // No token found - not authenticated
-      return res.json({ isAuthenticated: false });
-    }
-    
+    const token = extractToken(req);
+    if (!token) return res.json({ isAuthenticated: false });
+
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    
-    // Get admin from database using token subject (sub)
-    const admin = await getAdminById(decoded.sub);
-    
-    if (!admin) {
-      // Admin not found in database - not authenticated
+    if (decoded.role !== "admin" || !decoded.sub) {
       return res.json({ isAuthenticated: false });
     }
-    
-    // Return authenticated admin info
-    res.json({ 
-      isAuthenticated: true, 
-      admin: { id: admin.id, name: admin.name, email: admin.email } 
+
+    const admin = await getAdminById(decoded.sub);
+    if (!admin) return res.json({ isAuthenticated: false });
+
+    if ((admin.tokenVersion || 0) !== (decoded.tv || 0)) {
+      return res.json({ isAuthenticated: false });
+    }
+
+    res.json({
+      isAuthenticated: true,
+      admin: { id: admin.id, name: admin.name, email: admin.email }
     });
-  } catch (err) {
-    // Token invalid - not authenticated
+  } catch {
+    // Token invalid/expired - not authenticated
     res.json({ isAuthenticated: false });
   }
 });
 
 authRouter.post("/logout", (req, res) => {
-  const isProduction = process.env.NODE_ENV === "production";
-  res.clearCookie("auth_token", {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
-    path: "/"
-  });
+  res.clearCookie("auth_token", authCookieOptions());
   res.json({ success: true });
 });
 
-// GET /google - Get Google OAuth URL
+// GET /google - Get Google OAuth URL with a signed state cookie
 authRouter.get("/google", (req, res) => {
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET) {
+  if (!isGoogleConfigured()) {
     return res.status(503).json({ error: "Google OAuth not configured" });
   }
-  
+
+  const state = crypto.randomBytes(24).toString("hex");
+  res.cookie("oauth_state", state, authCookieOptions(10 * 60 * 1000));
+
   const googleAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?` +
-    `client_id=${GOOGLE_CLIENT_ID}` +
-    `&redirect_uri=${encodeURIComponent(GOOGLE_CALLBACK_URL)}` +
+    `client_id=${encodeURIComponent(process.env.GOOGLE_CLIENT_ID)}` +
+    `&redirect_uri=${encodeURIComponent(googleCallbackUrl())}` +
     `&response_type=code` +
-    `&scope=openid profile email` +
+    `&scope=${encodeURIComponent("openid profile email")}` +
+    `&state=${state}` +
     `&access_type=offline`;
-  
+
   res.json({ url: googleAuthUrl });
 });
 
 // GET /google/callback - Handle Google OAuth callback
-authRouter.get("/google/callback", 
-  passport.authenticate("google", { session: false, failureRedirect: "/admin/login?error=google_auth_failed" }),
+authRouter.get("/google/callback",
+  (req, res, next) => {
+    if (!isGoogleConfigured()) {
+      return res.redirect(`${frontendUrl()}/admin/login?error=google_not_configured`);
+    }
+    // Verify the OAuth state matches the cookie set in GET /google
+    const cookieState = req.cookies?.oauth_state;
+    if (!cookieState || !req.query.state || req.query.state !== cookieState) {
+      return res.redirect(`${frontendUrl()}/admin/login?error=google_state_mismatch`);
+    }
+    res.clearCookie("oauth_state", authCookieOptions());
+    next();
+  },
+  passport.authenticate("google", {
+    session: false,
+    failureRedirect: `${frontendUrl()}/admin/login?error=google_auth_failed`
+  }),
   async (req, res) => {
     try {
       const result = req.user;
-      const isProduction = process.env.NODE_ENV === "production";
-      const maxAge = 7 * 24 * 60 * 60 * 1000;
-      
-      res.cookie("auth_token", result.token, {
-        httpOnly: true,
-        secure: isProduction,
-        sameSite: isProduction ? "none" : "lax",
-        maxAge: maxAge
-      });
-      
-      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-      res.redirect(`${frontendUrl}/admin`);
-    } catch (err) {
-      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
-      res.redirect(`${frontendUrl}/admin/login?error=google_auth_failed`);
+      if (!result?.token) {
+        return res.redirect(`${frontendUrl()}/admin/login?error=google_auth_failed`);
+      }
+      res.cookie("auth_token", result.token, authCookieOptions(7 * 24 * 60 * 60 * 1000));
+      res.redirect(`${frontendUrl()}/admin`);
+    } catch {
+      res.redirect(`${frontendUrl()}/admin/login?error=google_auth_failed`);
     }
   }
 );

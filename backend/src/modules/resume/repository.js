@@ -30,11 +30,19 @@ export function createResume(data) {
 }
 
 export function updateResume(id, data) {
-  return Resume.findByIdAndUpdate(id, data, { new: true }).exec();
+  return Resume.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
 }
 
 export function deactivateAll() {
   return Resume.updateMany({}, { $set: { active: false } }).exec();
+}
+
+export function deactivateOthers(id) {
+  return Resume.updateMany({ _id: { $ne: id } }, { $set: { active: false } }).exec();
+}
+
+export function getResumeById(id) {
+  return Resume.findById(id).exec();
 }
 
 export function deleteResume(id) {

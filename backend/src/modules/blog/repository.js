@@ -34,7 +34,7 @@ export function createBlog(data) {
 }
 
 export function updateBlog(id, data) {
-  return Blog.findByIdAndUpdate(id, data, { new: true }).exec();
+  return Blog.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
 }
 
 export function deleteBlog(id) {
@@ -42,7 +42,7 @@ export function deleteBlog(id) {
 }
 
 export function setBlogPublished(id, value) {
-  return Blog.findByIdAndUpdate(id, { published: value }, { new: true }).exec();
+  return Blog.findByIdAndUpdate(id, { published: value }, { returnDocument: "after" }).exec();
 }
 
 export async function reorderBlogs(idOrder) {

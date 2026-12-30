@@ -30,11 +30,16 @@ skillsRouter.get("/admin", requireAdmin, validate(paginationQuery, "query"), asy
   }
 });
 
+// Accept booleans as well as form-style strings ("on"/"off"/"true"/"false")
+const booleanish = z
+  .union([z.boolean(), z.enum(["true", "false", "on", "off"])])
+  .transform((v) => v === true || v === "true" || v === "on");
+
 const skillCreateBody = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1),
   category: z.enum(["Frontend", "Backend", "DevOps", "Tooling", "Mobile"]),
-  published: z.boolean().optional(),
-  order: z.number().int().min(0).optional()
+  published: booleanish.optional(),
+  order: z.coerce.number().int().min(0).optional()
 });
 
 skillsRouter.post("/admin", requireAdmin, validate(skillCreateBody), async (req, res, next) => {

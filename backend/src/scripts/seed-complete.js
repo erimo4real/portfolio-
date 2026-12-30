@@ -13,6 +13,29 @@ dotenv.config();
 
 async function seedComplete() {
   try {
+    const args = process.argv.slice(2);
+    const force = args.includes("--force");
+    const positional = args.filter((a) => !a.startsWith("--"));
+    const adminEmail = (positional[0] || "admin@example.com").trim().toLowerCase();
+    const adminPassword = positional[1];
+
+    if (!adminPassword || adminPassword.length < 8 || /^replace|^changeme/i.test(adminPassword)) {
+      console.error("Usage: node src/scripts/seed-complete.js <email> <password> --force");
+      console.error("A real password (at least 8 characters) is required.");
+      process.exit(1);
+    }
+
+    if (process.env.NODE_ENV === "production") {
+      console.error("seed-complete refuses to run with NODE_ENV=production.");
+      process.exit(1);
+    }
+
+    if (!force) {
+      console.error("This script WIPES all collections (admins, profile, skills, projects, blogs, resumes).");
+      console.error("Re-run with --force if you are sure: node src/scripts/seed-complete.js <email> <password> --force");
+      process.exit(1);
+    }
+
     await connectDb();
     console.log("Connected to database");
 
@@ -26,26 +49,20 @@ async function seedComplete() {
     await Resume.deleteMany({});
 
     // 1. Create Admin User
-    const adminEmail = process.argv[2] || "admin@example.com";
-    const adminPassword = process.argv[3] || "replace_with_secure_password";
-    
-    if (adminPassword.length < 8) {
-      console.error("Password must be at least 8 characters");
-      process.exit(1);
-    }
-    
     console.log(`Creating admin user (${adminEmail})...`);
     const hashedPassword = await bcrypt.hash(adminPassword, 10);
-    await Admin.create({
+    const admin = await Admin.create({
       email: adminEmail,
       phone: "+1234567890",
-      passwordHash: hashedPassword,
-      role: "admin"
+      name: "Portfolio Admin",
+      passwordHash: hashedPassword
     });
 
-    // 2. Create Profile
+    // 2. Create Profile (linked to the admin so the dashboard loads it)
     console.log("Creating profile...");
     await Profile.create({
+      adminId: admin._id,
+      name: "Portfolio Admin",
       headline: "Full Stack Developer & Software Engineer",
       bioMarkdown: `# About Me
 
@@ -884,13 +901,7 @@ Performance optimization is an ongoing process. Profile your queries, add approp
     ];
     await Blog.insertMany(blogs);
 
-    // 6. Create Resume
-    console.log("Creating resume...");
-    await Resume.create({
-      version: "2024-v1",
-      path: "/uploads/resume-sample.pdf",
-      active: true
-    });
+    // 6. Resume is intentionally not seeded — upload a real PDF from the admin panel.
 
     console.log("\nDatabase seeded successfully!");
     console.log("\nCreated:");

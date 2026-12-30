@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import hljs from "highlight.js/lib/core";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -52,22 +52,29 @@ const LINE_HEIGHT = 24;
 export default function CodeBlock({ className = "" }) {
   const [active, setActive] = useState("JavaScript");
   const [copied, setCopied] = useState(false);
-  const codeRef = useRef(null);
+  const copyTimer = useRef(null);
 
   const snippet = SNIPPETS[active];
   const lineCount = snippet.code.split("\n").length;
 
-  useEffect(() => {
-    if (codeRef.current) {
-      hljs.highlightElement(codeRef.current);
-    }
-  }, [active]);
+  // Clear the "Copied" reset timer if the component unmounts first
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
+  // Render highlighted HTML ourselves so switching tabs always re-highlights
+  // cleanly (highlightElement ignores an element that was already highlighted).
+  const highlighted = useMemo(
+    () => hljs.highlight(snippet.code, { language: snippet.language }).value,
+    [snippet]
+  );
 
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippet.code);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2000);
     } catch (e) {
       // clipboard unavailable — ignore
     }
@@ -121,9 +128,10 @@ export default function CodeBlock({ className = "" }) {
           ))}
         </div>
         <pre className="flex-1 p-4 overflow-x-auto">
-          <code ref={codeRef} className={`hljs language-${snippet.language}`}>
-            {snippet.code}
-          </code>
+          <code
+            className={`hljs language-${snippet.language}`}
+            dangerouslySetInnerHTML={{ __html: highlighted }}
+          />
         </pre>
       </div>
     </motion.div>

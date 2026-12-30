@@ -4,6 +4,7 @@ import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { fetchProjectDetail } from "../store/slices/projects.js";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import PageHero from "../shared/components/PageHero.jsx";
 import { ArrowLeft, GitHub, ExternalLink } from "../shared/components/Icons.jsx";
 import { fadeUp, scaleIn, staggerContainer, viewPort } from "../lib/animations.js";
@@ -12,12 +13,27 @@ export default function ProjectDetail() {
   const { slug } = useParams();
   const dispatch = useDispatch();
   const detail = useSelector((s) => s.projects.detail);
+  const detailStatus = useSelector((s) => s.projects.detailStatus || "idle");
 
   useEffect(() => {
     dispatch(fetchProjectDetail(slug));
   }, [dispatch, slug]);
 
   if (!detail) {
+    if (detailStatus === "failed") {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center pt-16 text-center px-4">
+          <h1 className="text-3xl font-bold text-slate-900 mb-3">Project not found</h1>
+          <p className="text-slate-600 mb-8">This project doesn't exist or is no longer available.</p>
+          <Link
+            to="/#projects"
+            className="inline-flex items-center gap-2 bg-primary-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-primary-700 transition-colors"
+          >
+            <ArrowLeft width="18" height="18" /> Back to Projects
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center pt-16">
         <div className="spinner"></div>
@@ -28,7 +44,7 @@ export default function ProjectDetail() {
   const renderMarkdown = (md) => (
     <div
       className="blog-article"
-      dangerouslySetInnerHTML={{ __html: marked.parse(md || "") }}
+      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(marked.parse(md || "")) }}
     />
   );
 

@@ -2,27 +2,42 @@ import slugify from "slugify";
 import { createBlog, deleteBlog, getPublishedBySlug, listAllBlogs, listPublishedBlogs, updateBlog, setBlogPublished, reorderBlogs } from "./repository.js";
 import { recordAudit } from "../audit/service.js";
 import { getVideoEmbedUrl } from "../../lib/video.js";
+import { or404 } from "../../lib/http.js";
 
 function makeSlug(title) {
-  return slugify(title, { lower: true, strict: true });
+  return slugify(title || "", { lower: true, strict: true }) || `post-${Date.now().toString(36)}`;
+}
+
+function withId(doc) {
+  return doc ? { ...doc.toObject(), id: doc._id.toString() } : null;
 }
 
 export async function listPublicBlogs() {
   const items = await listPublishedBlogs();
-  return items.map(b => ({ id: b.id, title: b.title, slug: b.slug, image: b.image }));
+  return items.map(b => ({
+    id: b.id,
+    title: b.title,
+    slug: b.slug,
+    image: b.image,
+    markdown: b.markdown,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt
+  }));
 }
 
 export async function getPublicBlog(slug) {
   const b = await getPublishedBySlug(slug);
   if (!b) return null;
-  return { 
-    id: b.id, 
-    title: b.title, 
-    slug: b.slug, 
+  return {
+    id: b.id,
+    title: b.title,
+    slug: b.slug,
     markdown: b.markdown,
     image: b.image,
     videoUrl: b.videoUrl,
-    videoEmbedUrl: getVideoEmbedUrl(b.videoUrl)
+    videoEmbedUrl: getVideoEmbedUrl(b.videoUrl),
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt
   };
 }
 
@@ -41,32 +56,34 @@ export async function adminCreateBlog(data, adminId) {
   const slug = data.slug || makeSlug(data.title);
   const blog = await createBlog({ ...data, slug });
   await recordAudit(adminId, "create", "blog", blog.id, { title: blog.title });
-  return { ...blog.toObject(), id: blog._id.toString() };
+  return withId(blog);
 }
 
 export async function adminUpdateBlog(id, data, adminId) {
   const next = { ...data };
   if (data.title && !data.slug) next.slug = makeSlug(data.title);
-  const blog = await updateBlog(id, next);
+  const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined));
+  const blog = or404(await updateBlog(id, clean), "Blog post not found");
   await recordAudit(adminId, "update", "blog", id, { title: data.title });
-  return { ...blog.toObject(), id: blog._id.toString() };
+  return withId(blog);
 }
 
 export async function adminDeleteBlog(id, adminId) {
-  await deleteBlog(id);
+  const removed = await deleteBlog(id);
+  or404(removed, "Blog post not found");
   await recordAudit(adminId, "delete", "blog", id, {});
 }
 
 export async function adminPublishBlog(id, adminId) {
-  const blog = await setBlogPublished(id, true);
+  const blog = or404(await setBlogPublished(id, true), "Blog post not found");
   await recordAudit(adminId, "publish", "blog", id, {});
-  return blog;
+  return withId(blog);
 }
 
 export async function adminUnpublishBlog(id, adminId) {
-  const blog = await setBlogPublished(id, false);
+  const blog = or404(await setBlogPublished(id, false), "Blog post not found");
   await recordAudit(adminId, "unpublish", "blog", id, {});
-  return blog;
+  return withId(blog);
 }
 
 export async function adminReorderBlogs(idOrder, adminId) {

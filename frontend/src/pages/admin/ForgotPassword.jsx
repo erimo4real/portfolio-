@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../../lib/api.js";
+import { api, getApiError } from "../../lib/api.js";
 import { Key, Mail, AlertTriangle, ArrowLeft, Check } from "../../shared/components/Icons.jsx";
 
 export default function ForgotPassword() {
@@ -14,18 +14,11 @@ export default function ForgotPassword() {
     
     try {
       const response = await api.post("/auth/forgot-password", { identifier: email });
-      const data = response.data;
-      
-      if (response.status >= 200 && response.status < 300) {
-        setStatus("success");
-        setMessage("Password reset link sent! Check your email.");
-      } else {
-        setStatus("error");
-        setMessage(data.message || "Failed to send reset link");
-      }
+      setStatus("success");
+      setMessage(response.data?.message || "If an account exists, a reset link has been sent. Check your email.");
     } catch (error) {
       setStatus("error");
-      setMessage("Something went wrong. Please try again.");
+      setMessage(getApiError(error, "Failed to send reset link. Please try again."));
     }
   }
 

@@ -8,7 +8,7 @@ export const analyticsRouter = express.Router();
 
 const trackBody = z.object({
   type: z.enum(["page_view", "project_view", "blog_read", "resume_download"]),
-  slug: z.string().optional()
+  slug: z.string().max(200).optional()
 });
 analyticsRouter.post("/track", validate(trackBody), async (req, res, next) => {
   try {

@@ -54,8 +54,13 @@ export default function SkillsList() {
     );
   }
 
+  // Only show categories that actually contain skills
+  const visibleGroups = Object.entries(groups).filter(
+    ([, items]) => Array.isArray(items) && items.length > 0
+  );
+
   return (
-    <div className="max-w-6xl mx-auto py-12 px-4">
+    <div className="max-w-6xl mx-auto pt-28 md:pt-36 pb-12 px-4">
       <div className="text-center mb-16">
         <h1 className="text-4xl font-bold text-slate-900 mb-4">Technical Expertise</h1>
         <p className="text-lg text-slate-600 max-w-2xl mx-auto">
@@ -63,29 +68,34 @@ export default function SkillsList() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
-        {Object.entries(groups).map(([cat, items]) => (
-          <div key={cat} className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
-            <div className="text-4xl mb-4"></div>
-            <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-              {cat}
-              <span className="text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
-                {items.length}
-              </span>
-            </h3>
-            <ul className="space-y-3">
-              {items.map((s) => (
-                <li key={s.id || s.name} className="flex items-center gap-2 group">
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary-400 group-hover:scale-150 transition-transform"></span>
-                  <span className="text-slate-600 font-medium group-hover:text-primary-600 transition-colors">
-                    {s.name}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      {visibleGroups.length === 0 ? (
+        <div className="text-center py-12 text-slate-600">
+          <p>No skills added yet. Check back soon!</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+          {visibleGroups.map(([cat, items]) => (
+            <div key={cat} className="bg-white rounded-3xl p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow">
+              <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-2">
+                {cat}
+                <span className="text-xs bg-primary-50 text-primary-600 px-2 py-0.5 rounded-full">
+                  {items.length}
+                </span>
+              </h3>
+              <ul className="space-y-3">
+                {items.map((s) => (
+                  <li key={s.id || s.name} className="flex items-center gap-2 group">
+                    <span className="w-1.5 h-1.5 rounded-full bg-primary-400 group-hover:scale-150 transition-transform"></span>
+                    <span className="text-slate-600 font-medium group-hover:text-primary-600 transition-colors">
+                      {s.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="mt-20 p-12 bg-slate-900 rounded-[3rem] text-white text-center relative overflow-hidden">
         <div className="absolute top-0 right-0 w-64 h-64 bg-primary-600/20 blur-[100px] rounded-full"></div>

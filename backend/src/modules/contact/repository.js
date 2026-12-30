@@ -39,7 +39,7 @@ export async function getMessageById(id) {
 }
 
 export async function updateMessage(id, data) {
-  return ContactMessage.findByIdAndUpdate(id, data, { new: true }).exec();
+  return ContactMessage.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
 }
 
 export async function deleteMessage(id) {

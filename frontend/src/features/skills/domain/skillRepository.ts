@@ -1,5 +1,5 @@
-import type { Skill } from "../../../types/skill";
+import type { SkillsByCategory } from "../../../types/skill";
 
 export interface SkillRepository {
-  list(): Promise<Skill[]>;
+  list(): Promise<SkillsByCategory>;
 }

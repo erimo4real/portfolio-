@@ -1,5 +1,10 @@
 import { createSkill, deleteSkill, listAllSkills, listPublicSkills, updateSkill, reorderSkills } from "./repository.js";
 import { recordAudit } from "../audit/service.js";
+import { or404 } from "../../lib/http.js";
+
+function withId(doc) {
+  return doc ? { ...doc.toObject(), id: doc._id.toString() } : null;
+}
 
 export async function getPublicSkillsGrouped() {
   const items = await listPublicSkills();
@@ -26,17 +31,18 @@ export async function adminListSkills(opts) {
 export async function adminCreateSkill(data, adminId) {
   const skill = await createSkill(data);
   await recordAudit(adminId, "create", "skill", skill.id, { name: skill.name });
-  return { ...skill.toObject(), id: skill._id.toString() };
+  return withId(skill);
 }
 
 export async function adminUpdateSkill(id, data, adminId) {
-  const skill = await updateSkill(id, data);
+  const skill = or404(await updateSkill(id, data), "Skill not found");
   await recordAudit(adminId, "update", "skill", id, { name: data.name });
-  return { ...skill.toObject(), id: skill._id.toString() };
+  return withId(skill);
 }
 
 export async function adminDeleteSkill(id, adminId) {
-  await deleteSkill(id);
+  const removed = await deleteSkill(id);
+  or404(removed, "Skill not found");
   await recordAudit(adminId, "delete", "skill", id, {});
 }
 

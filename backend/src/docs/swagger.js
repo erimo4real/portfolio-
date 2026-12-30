@@ -1,4 +1,8 @@
 import swaggerJsdoc from "swagger-jsdoc";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const options = {
   definition: {
@@ -19,7 +23,8 @@ const options = {
       }
     }
   },
-  apis: ["./src/modules/**/*.js"]
+  // Absolute glob so docs work regardless of the current working directory
+  apis: [path.join(__dirname, "../modules/**/*.js").replace(/\\/g, "/")]
 };
 
 export const swaggerSpec = swaggerJsdoc(options);

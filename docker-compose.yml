@@ -17,7 +17,24 @@ services:
       - NODE_ENV=production
       - PORT=4000
       - MONGO_URI=mongodb://mongo:27017/portfolio
-      - JWT_SECRET=${JWT_SECRET}
+      - DB_NAME=portfolio
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set to a strong random value}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost}
+      # Optional integrations (leave unset to disable)
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - GOOGLE_CALLBACK_URL=${GOOGLE_CALLBACK_URL:-http://localhost/api/auth/google/callback}
+      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
+      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
+      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE=${SMTP_SECURE:-false}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-}
+      - ERROR_EMAIL_TO=${ERROR_EMAIL_TO:-}
+      - ERROR_EMAIL_FROM=${ERROR_EMAIL_FROM:-}
     depends_on:
       - mongo
     volumes:

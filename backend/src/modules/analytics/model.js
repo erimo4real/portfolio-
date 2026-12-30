@@ -8,4 +8,8 @@ const AnalyticsSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Keep analytics events for 180 days, then let MongoDB expire them so the
+// collection cannot grow without bound.
+AnalyticsSchema.index({ createdAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
+
 export const AnalyticsEvent = mongoose.model("AnalyticsEvent", AnalyticsSchema);

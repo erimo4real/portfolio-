@@ -1,11 +1,15 @@
 // Authentication slice for managing admin login state
 // Handles login, logout, and session verification
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
-import { api } from "../../lib/api.js";
+import { api, getApiError } from "../../lib/api.js";
 
-export const login = createAsyncThunk("auth/login", async ({ identifier, password, rememberMe }) => {
-  const res = await api.post("/auth/login", { identifier, password, rememberMe });
-  return res.data;
+export const login = createAsyncThunk("auth/login", async ({ identifier, password, rememberMe }, { rejectWithValue }) => {
+  try {
+    const res = await api.post("/auth/login", { identifier, password, rememberMe });
+    return res.data;
+  } catch (err) {
+    return rejectWithValue(getApiError(err, "Invalid credentials"));
+  }
 });
 
 // Logout action - clears admin session
@@ -20,15 +24,23 @@ export const checkAuth = createAsyncThunk("auth/checkAuth", async () => {
 });
 
 // ForgotPassword action - requests password reset email
-export const forgotPassword = createAsyncThunk("auth/forgotPassword", async (identifier) => {
-  const res = await api.post("/auth/forgot-password", { identifier });
-  return res.data;
+export const forgotPassword = createAsyncThunk("auth/forgotPassword", async (identifier, { rejectWithValue }) => {
+  try {
+    const res = await api.post("/auth/forgot-password", { identifier });
+    return res.data;
+  } catch (err) {
+    return rejectWithValue(getApiError(err, "Failed to send reset email"));
+  }
 });
 
 // ResetPassword action - updates password with new value
-export const resetPassword = createAsyncThunk("auth/resetPassword", async ({ token, password }) => {
-  const res = await api.post("/auth/reset-password", { token, password });
-  return res.data;
+export const resetPassword = createAsyncThunk("auth/resetPassword", async ({ token, password }, { rejectWithValue }) => {
+  try {
+    const res = await api.post("/auth/reset-password", { token, password });
+    return res.data;
+  } catch (err) {
+    return rejectWithValue(getApiError(err, "Invalid or expired reset token"));
+  }
 });
 
 const slice = createSlice({
@@ -63,13 +75,17 @@ const slice = createSlice({
         state.isAuthenticated = true;
         state.admin = action.payload.admin;
       })
-      .addCase(login.rejected, (state) => {
+      .addCase(login.rejected, (state, action) => {
         state.status = "failed";
-        state.error = "Invalid credentials";
+        state.error = action.payload || "Invalid credentials";
         state.isAuthenticated = false;
       })
-      // Handle logout action
+      // Handle logout action - always clear local session even if the request fails
       .addCase(logout.fulfilled, (state) => {
+        state.isAuthenticated = false;
+        state.admin = null;
+      })
+      .addCase(logout.rejected, (state) => {
         state.isAuthenticated = false;
         state.admin = null;
       })
@@ -79,8 +95,8 @@ const slice = createSlice({
       })
       .addCase(checkAuth.fulfilled, (state, action) => {
         state.status = "succeeded";
-        state.isAuthenticated = action.payload.isAuthenticated;
-        state.admin = action.payload.admin || null;
+        state.isAuthenticated = !!action.payload?.isAuthenticated;
+        state.admin = action.payload?.admin || null;
       })
       .addCase(checkAuth.rejected, (state) => {
         state.status = "failed";
@@ -96,9 +112,9 @@ const slice = createSlice({
         state.resetStatus = "succeeded";
         state.resetMessage = action.payload.message;
       })
-      .addCase(forgotPassword.rejected, (state) => {
+      .addCase(forgotPassword.rejected, (state, action) => {
         state.resetStatus = "failed";
-        state.resetError = "Failed to send reset email";
+        state.resetError = action.payload || "Failed to send reset email";
       })
       // Handle resetPassword action states
       .addCase(resetPassword.pending, (state) => {
@@ -109,9 +125,9 @@ const slice = createSlice({
         state.resetStatus = "succeeded";
         state.resetMessage = action.payload.message;
       })
-      .addCase(resetPassword.rejected, (state) => {
+      .addCase(resetPassword.rejected, (state, action) => {
         state.resetStatus = "failed";
-        state.resetError = "Invalid or expired reset token";
+        state.resetError = action.payload || "Invalid or expired reset token";
       });
   }
 });

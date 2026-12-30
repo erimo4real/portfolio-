@@ -8,11 +8,11 @@ import axios from "axios";
 export const getApiUrl = () => {
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) {
-    // Production: use full URL (remove /api suffix if present)
-    return envUrl.replace(/\/api$/, '');
+    // Production: use full URL (remove /api suffix if present, with or without trailing slash)
+    return envUrl.replace(/\/api\/?$/, "").replace(/\/$/, "");
   }
   // Development: use proxy
-  return '';
+  return "";
 };
 
 // Create axios instance with default configuration
@@ -27,3 +27,22 @@ api.interceptors.request.use((config) => {
   config.withCredentials = true;
   return config;
 });
+
+// Extract a human-readable message from an axios/network error.
+// The backend returns `{ error: "..." }`; validation errors also include `details`.
+export function getApiError(err, fallback = "Something went wrong. Please try again.") {
+  const data = err?.response?.data;
+  if (data) {
+    const fieldErrors = data.details?.fieldErrors;
+    if (fieldErrors) {
+      const first = Object.values(fieldErrors).flat().filter(Boolean)[0];
+      if (first) return first;
+    }
+    const formErrors = data.details?.formErrors;
+    if (Array.isArray(formErrors) && formErrors[0]) return formErrors[0];
+    if (data.error) return data.error;
+    if (data.message) return data.message;
+  }
+  if (err?.code === "ERR_NETWORK") return "Cannot reach the server. Please check your connection.";
+  return err?.message || fallback;
+}

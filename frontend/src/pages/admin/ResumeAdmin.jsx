@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
-import { api } from "../../lib/api.js";
+import { api, getApiError } from "../../lib/api.js";
 import { AdminHeader, AdminStat, EmptyState, Badge } from "../../features/admin/ui/adminKit.jsx";
 import { File, Plus, X } from "../../shared/components/Icons.jsx";
 
@@ -22,16 +22,22 @@ export default function ResumeAdmin() {
     }
   }
 
+  // Always release the blob URL when the page unmounts
+  useEffect(() => () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+  }, []);
+
   async function openPreview(r) {
     setPreviewResume(r);
     setPreviewUrl(null);
     setPreviewError(false);
-    if (/\.pdf(\?|$)/i.test(r.path)) {
-      setPreviewUrl(r.path);
-      return;
-    }
     setPreviewLoading(true);
     try {
+      // Always fetch as a blob typed application/pdf so the iframe renders
+      // inline regardless of the Content-Type/Disposition Cloudinary sends.
       const res = await fetch(r.path);
       if (!res.ok) throw new Error("fetch failed");
       const buf = await res.arrayBuffer();
@@ -84,7 +90,7 @@ export default function ResumeAdmin() {
       await load();
       alert("Resume uploaded!");
     } catch (err) {
-      alert("Error uploading resume");
+      alert("Error uploading resume: " + getApiError(err, "Upload failed"));
     } finally {
       setUploading(false);
     }
@@ -92,9 +98,13 @@ export default function ResumeAdmin() {
 
   async function onDelete(id) {
     if (confirm("Delete this resume?")) {
-      await api.delete(`/resume/admin/${id}`);
-      if (previewResume?.id === id) closePreview();
-      await load();
+      try {
+        await api.delete(`/resume/admin/${id}`);
+        if (previewResume?.id === id) closePreview();
+        await load();
+      } catch (err) {
+        alert("Error deleting resume: " + getApiError(err, "Delete failed"));
+      }
     }
   }
 
@@ -124,8 +134,12 @@ export default function ResumeAdmin() {
   }
 
   async function setActive(id) {
-    await api.post(`/resume/admin/${id}/activate`);
-    await load();
+    try {
+      await api.post(`/resume/admin/${id}/activate`);
+      await load();
+    } catch (err) {
+      alert("Error activating resume: " + getApiError(err, "Activate failed"));
+    }
   }
 
   const activeResume = list.find(r => r.active);

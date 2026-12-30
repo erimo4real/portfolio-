@@ -14,18 +14,27 @@ export async function getStats() {
     { $group: { _id: { type: "$type", slug: "$slug" }, count: { $sum: 1 } } },
     { $project: { _id: 0, type: "$_id.type", slug: "$_id.slug", count: 1 } }
   ];
-  const rows = await AnalyticsEvent.aggregate(pipeline).exec();
-  const result = { 
-    page_view: 0, 
-    project_view: {}, 
-    blog_read: {}, 
+
+  const [rows, projects, blogs, skills, totalMessages, unreadMessages] = await Promise.all([
+    AnalyticsEvent.aggregate(pipeline).exec(),
+    Project.countDocuments(),
+    Blog.countDocuments(),
+    Skill.countDocuments(),
+    ContactMessage.countDocuments(),
+    ContactMessage.countDocuments({ read: false })
+  ]);
+
+  const result = {
+    page_view: 0,
+    project_view: Object.create(null),
+    blog_read: Object.create(null),
     resume_download: 0,
-    projects: await Project.countDocuments(),
-    blogs: await Blog.countDocuments(),
-    skills: await Skill.countDocuments(),
+    projects,
+    blogs,
+    skills,
     messages: {
-      total: await ContactMessage.countDocuments(),
-      unread: await ContactMessage.countDocuments({ read: false })
+      total: totalMessages,
+      unread: unreadMessages
     }
   };
   for (const r of rows) {

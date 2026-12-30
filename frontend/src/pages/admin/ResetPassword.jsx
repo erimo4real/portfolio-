@@ -1,18 +1,19 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
-import { api } from "../../lib/api.js";
+import { api, getApiError } from "../../lib/api.js";
 import { Lock, Shield, AlertTriangle, ArrowLeft, Check } from "../../shared/components/Icons.jsx";
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const token = searchParams.get("token");
+  // Capture the token once, on first render. Do NOT strip it from the URL on
+  // mount — doing so empties searchParams and makes the form think the link
+  // is invalid before it can ever be submitted.
+  const [token] = useState(() => searchParams.get("token"));
+  const redirectTimer = useRef(null);
 
-  // Clear token from URL after reading it
-  React.useEffect(() => {
-    if (token) {
-      navigate("/admin/reset-password", { replace: true });
-    }
+  useEffect(() => () => {
+    if (redirectTimer.current) clearTimeout(redirectTimer.current);
   }, []);
   
   const [password, setPassword] = useState("");
@@ -35,23 +36,22 @@ export default function ResetPassword() {
       return;
     }
 
+    if (!token) {
+      setStatus("error");
+      setMessage("This reset link is missing its token.");
+      return;
+    }
+
     setStatus("loading");
-    
+
     try {
       const response = await api.post("/auth/reset-password", { token, password });
-      const data = response.data;
-      
-      if (response.status >= 200 && response.status < 300) {
-        setStatus("success");
-        setMessage("Password reset successful!");
-        setTimeout(() => navigate("/admin/login"), 2000);
-      } else {
-        setStatus("error");
-        setMessage(data.message || "Failed to reset password");
-      }
+      setStatus("success");
+      setMessage(response.data?.message || "Password reset successful!");
+      redirectTimer.current = setTimeout(() => navigate("/admin/login"), 2000);
     } catch (error) {
       setStatus("error");
-      setMessage("Something went wrong. Please try again.");
+      setMessage(getApiError(error, "Failed to reset password. The link may have expired."));
     }
   }
 

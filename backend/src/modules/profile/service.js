@@ -1,6 +1,11 @@
-import { createOrUpdateProfile, getPublishedProfile, listProfiles, updateProfile, getProfileById, getProfileByAdminId } from "./repository.js";
+import { createOrUpdateProfile, getPublishedProfile, listProfiles, updateProfile, getProfileById, getProfileByAdminId, publishExclusively } from "./repository.js";
 import { recordAudit } from "../audit/service.js";
 import { logger } from "../../middleware/error.js";
+import { or404 } from "../../lib/http.js";
+
+function withId(doc) {
+  return doc ? { ...doc.toObject(), id: doc._id.toString() } : null;
+}
 
 export async function getPublicProfile() {
   const p = await getPublishedProfile();
@@ -30,7 +35,7 @@ export async function getMainProfileForAdmin(adminId) {
       };
     }
     
-    return profile;
+    return withId(profile);
   } catch (error) {
     logger.error({ err: error }, 'Error in getMainProfileForAdmin');
     return {
@@ -49,7 +54,7 @@ export async function adminCreateProfile(data, adminId) {
   try {
     const profile = await createOrUpdateProfile(adminId, data);
     await recordAudit(adminId, "create", "profile", profile.id, { headline: data.headline || "Profile Updated" });
-    return profile;
+    return withId(profile);
   } catch (error) {
     logger.error({ err: error }, 'Error in adminCreateProfile');
     throw error;
@@ -58,9 +63,11 @@ export async function adminCreateProfile(data, adminId) {
 
 export async function adminUpdateProfile(id, data, adminId) {
   try {
-    const profile = await updateProfile(id, data);
+    // Strip undefined values so omitted fields are not cleared
+    const clean = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+    const profile = or404(await updateProfile(id, clean), "Profile not found");
     await recordAudit(adminId, "update", "profile", id, { headline: data.headline || profile?.headline || "Profile Updated" });
-    return profile;
+    return withId(profile);
   } catch (error) {
     logger.error({ err: error }, 'Error in adminUpdateProfile');
     throw error;
@@ -68,21 +75,25 @@ export async function adminUpdateProfile(id, data, adminId) {
 }
 
 export async function adminListProfiles(opts) {
-  return listProfiles(opts);
+  const result = await listProfiles(opts);
+  return {
+    ...result,
+    docs: result.docs.map(withId)
+  };
 }
 
 export async function adminPublishProfile(id, adminId) {
-  const p = await getProfileById(id);
-  if (!p) throw Object.assign(new Error("Not found"), { status: 404 });
-  const updated = await updateProfile(id, { status: "published" });
+  const p = or404(await getProfileById(id), "Profile not found");
+  // Only one profile can be published at a time
+  await publishExclusively(id);
+  const updated = or404(await updateProfile(id, { status: "published" }), "Profile not found");
   await recordAudit(adminId, "publish", "profile", id, {});
-  return updated;
+  return withId(updated);
 }
 
 export async function adminUnpublishProfile(id, adminId) {
-  const p = await getProfileById(id);
-  if (!p) throw Object.assign(new Error("Not found"), { status: 404 });
-  const updated = await updateProfile(id, { status: "draft" });
+  or404(await getProfileById(id), "Profile not found");
+  const updated = or404(await updateProfile(id, { status: "draft" }), "Profile not found");
   await recordAudit(adminId, "unpublish", "profile", id, {});
-  return updated;
+  return withId(updated);
 }

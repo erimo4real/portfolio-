@@ -2,40 +2,55 @@ import nodemailer from "nodemailer";
 import { logger } from "../middleware/error.js";
 
 let transporter = null;
+let verified = false;
+let verifyWarned = false;
+
+function smtpConfigured() {
+  const user = process.env.SMTP_USER || "";
+  const pass = process.env.SMTP_PASS || "";
+  if (!user || !pass) return false;
+  if (/^(your-|replace|example)/i.test(user) || /^(your-|replace|example)/i.test(pass)) return false;
+  return true;
+}
 
 async function getTransporter() {
+  if (!smtpConfigured()) {
+    if (!verifyWarned) {
+      verifyWarned = true;
+      logger.warn("SMTP is not configured (SMTP_USER / SMTP_PASS); password reset emails will not be sent.");
+    }
+    return null;
+  }
+
   if (!transporter) {
     transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port: process.env.SMTP_PORT || 587,
+      port: Number(process.env.SMTP_PORT) || 587,
       secure: process.env.SMTP_SECURE === "true",
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS
       }
     });
+  }
+
+  if (!verified) {
+    verified = true;
     try {
       await transporter.verify();
-      console.log("[email] SMTP verify OK");
       logger.info("SMTP transporter verified successfully");
     } catch (verifyErr) {
-      console.log("[email] SMTP verify FAILED:", verifyErr.message, verifyErr.code);
+      verified = false;
       logger.error({ err: verifyErr }, "SMTP transporter verification failed");
     }
   }
+
   return transporter;
 }
 
 export async function sendPasswordResetEmail(email, resetToken) {
-  const domain = email.split("@")[1];
-  const resetUrl = `${process.env.FRONTEND_URL || "http://localhost:5173"}/admin/reset-password?token=${resetToken}`;
-  
-  console.log("[email] SMTP_USER:", process.env.SMTP_USER?.substring(0, 3) + "***");
-  console.log("[email] SMTP_HOST:", process.env.SMTP_HOST);
-  console.log("[email] SMTP_PORT:", process.env.SMTP_PORT);
-  console.log("[email] SMTP_FROM:", process.env.SMTP_FROM);
-  console.log("[email] FRONTEND_URL:", process.env.FRONTEND_URL);
-  
+  const resetUrl = `${(process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "")}/admin/reset-password?token=${resetToken}`;
+
   const mailOptions = {
     from: process.env.SMTP_FROM || process.env.SMTP_USER || '"Portfolio Admin" <noreply@example.com>',
     to: email,
@@ -54,16 +69,13 @@ export async function sendPasswordResetEmail(email, resetToken) {
   };
 
   try {
-    console.log("[email] Calling getTransporter()...");
     const transport = await getTransporter();
-    console.log("[email] Transporter obtained, calling sendMail...");
+    if (!transport) return false;
     const info = await transport.sendMail(mailOptions);
-    console.log("[email] sendMail result:", info.messageId);
-    logger.info("Password reset email sent successfully");
+    logger.info({ messageId: info.messageId }, "Password reset email sent");
     return true;
   } catch (error) {
-    console.log("[email] ERROR:", error.message, error.code);
-    logger.error({ err: error, domain }, "Failed to send email");
+    logger.error({ err: error }, "Failed to send password reset email");
     return false;
   }
 }

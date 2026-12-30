@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
 import { motion } from "framer-motion";
 import { submitContact } from "../store/slices/contact.js";
@@ -10,19 +10,38 @@ import { fadeUp, scaleIn, viewPort } from "../lib/animations.js";
 export default function Contact() {
   const dispatch = useDispatch();
   const [contactStatus, setContactStatus] = useState("idle");
+  const [errorMessage, setErrorMessage] = useState("");
+  const statusTimer = useRef(null);
+  const formRef = useRef(null);
+
+  // Clear any pending status reset timer when leaving the page
+  useEffect(() => () => {
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+  }, []);
+
+  function scheduleReset() {
+    if (statusTimer.current) clearTimeout(statusTimer.current);
+    statusTimer.current = setTimeout(() => {
+      setContactStatus("idle");
+      setErrorMessage("");
+    }, 5000);
+  }
 
   async function onSubmit(e) {
     e.preventDefault();
     setContactStatus("loading");
+    setErrorMessage("");
     const data = Object.fromEntries(new FormData(e.target));
     try {
       await dispatch(submitContact(data)).unwrap();
       setContactStatus("success");
       e.target.reset();
-      setTimeout(() => setContactStatus("idle"), 5000);
+      scheduleReset();
     } catch (error) {
       setContactStatus("error");
-      setTimeout(() => setContactStatus("idle"), 5000);
+      const detail = error?.payload || error?.message;
+      if (typeof detail === "string" && detail) setErrorMessage(detail);
+      scheduleReset();
     }
   }
 
@@ -105,29 +124,29 @@ export default function Contact() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={onSubmit} className="card p-6 md:p-10">
+                <form ref={formRef} onSubmit={onSubmit} className="card p-6 md:p-10">
                   <h3 className="mb-6 text-2xl font-bold text-slate-900">Send Me a Message</h3>
 
                   {contactStatus === "error" && (
-                    <div className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-4 rounded-xl border border-red-200 mb-6">
+                    <div role="alert" className="flex items-center gap-2 bg-red-50 text-red-700 px-4 py-4 rounded-xl border border-red-200 mb-6">
                       <AlertTriangle width="20" height="20" />
-                      Failed to send message. Please try again.
+                      {errorMessage || "Failed to send message. Please try again."}
                     </div>
                   )}
 
                   <div className="mb-5">
-                    <label className="block mb-2 font-semibold text-slate-800">Your Name</label>
-                    <input name="name" placeholder="John Doe" required className="w-full" />
+                    <label htmlFor="contact-name" className="block mb-2 font-semibold text-slate-800">Your Name</label>
+                    <input id="contact-name" name="name" placeholder="John Doe" required maxLength={100} className="w-full" />
                   </div>
 
                   <div className="mb-5">
-                    <label className="block mb-2 font-semibold text-slate-800">Email Address</label>
-                    <input name="email" type="email" placeholder="john@example.com" required className="w-full" />
+                    <label htmlFor="contact-email" className="block mb-2 font-semibold text-slate-800">Email Address</label>
+                    <input id="contact-email" name="email" type="email" placeholder="john@example.com" required maxLength={254} className="w-full" />
                   </div>
 
                   <div className="mb-7">
-                    <label className="block mb-2 font-semibold text-slate-800">Message</label>
-                    <textarea name="message" placeholder="Tell me about your project or just say hi!" rows={6} required className="w-full" />
+                    <label htmlFor="contact-message" className="block mb-2 font-semibold text-slate-800">Message</label>
+                    <textarea id="contact-message" name="message" placeholder="Tell me about your project or just say hi!" rows={6} required maxLength={5000} className="w-full" />
                   </div>
 
                   <button

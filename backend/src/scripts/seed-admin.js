@@ -16,14 +16,14 @@ async function run() {
       process.exit(1);
     }
     
-    if (password.length < 8) {
-      console.error("Password must be at least 8 characters");
+    if (password.length < 8 || /^replace|^changeme/i.test(password)) {
+      console.error("Password must be at least 8 characters and not a placeholder");
       process.exit(1);
     }
-    
-    console.log(`Creating admin with identifier: ${identifier}`);
+
+    console.log(`Ensuring admin with identifier: ${identifier}`);
     await bootstrapAdmin(identifier, password);
-    console.log("Admin user ensured.");
+    console.log("Admin user ensured (password set, existing sessions invalidated).");
     process.exit(0);
   } catch (err) {
     console.error("Error seeding admin:", err);

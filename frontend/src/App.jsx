@@ -29,21 +29,14 @@ import { checkAuth } from "./store/slices/auth.js";
 function Layout({ children }) {
   const [scrolled, setScrolled] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
-  const lastScrollY = React.useRef(0);
 
   React.useEffect(() => {
+    // Keep the navigation visible at all times; only intensify the shadow once scrolled
     const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      if (currentScrollY < 50) {
-        setScrolled(false);
-      } else if (currentScrollY > lastScrollY.current && currentScrollY > 100) {
-        setScrolled(true);
-      } else if (currentScrollY < lastScrollY.current - 10) {
-        setScrolled(false);
-      }
-      lastScrollY.current = currentScrollY;
+      setScrolled(window.scrollY > 20);
     };
-    window.addEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
@@ -62,9 +55,9 @@ function Layout({ children }) {
         Skip to content
       </a>
       
-      <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled ? '-translate-y-full' : 'translate-y-0'
-      } bg-white/95 backdrop-blur-lg border-b border-slate-200 shadow-sm`}>
+      <nav className={`fixed top-0 left-0 right-0 z-50 transition-shadow duration-300 bg-white/95 backdrop-blur-lg border-b border-slate-200 ${
+        scrolled ? 'shadow-lg' : 'shadow-sm'
+      }`}>
         <div className="container">
           <div className="flex justify-between items-center py-4 md:py-6">
             <Link 
@@ -77,6 +70,8 @@ function Layout({ children }) {
             <div className="hidden md:flex items-center gap-6 lg:gap-10">
               <Link to="/" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">Home</Link>
               <Link to="/about" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">About</Link>
+              <Link to="/projects" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">Projects</Link>
+              <Link to="/skills" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">Skills</Link>
               <Link to="/blog" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">Blog</Link>
               <Link to="/contact" className="font-semibold text-slate-900 transition-colors hover:text-primary-600">Contact</Link>
               <Link to="/admin" className="text-sm font-semibold text-slate-500 hover:text-slate-700 transition-colors">Admin</Link>
@@ -94,10 +89,12 @@ function Layout({ children }) {
       </nav>
 
       {mobileMenuOpen && (
-        <div className="fixed top-[60px] md:top-[72px] left-0 right-0 bottom-0 bg-white/98 backdrop-blur-lg z-40 shadow-xl animate-slideInFromTop md:hidden">
+        <div className="fixed top-[60px] md:top-[72px] left-0 right-0 bottom-0 overflow-y-auto bg-white/98 backdrop-blur-lg z-40 shadow-xl animate-slideInFromTop md:hidden">
           <div className="flex flex-col gap-2 p-4">
             <Link to="/" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">Home</Link>
             <Link to="/about" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">About</Link>
+            <Link to="/projects" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">Projects</Link>
+            <Link to="/skills" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">Skills</Link>
             <Link to="/blog" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">Blog</Link>
             <Link to="/contact" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-900 hover:bg-slate-100 transition-colors">Contact</Link>
             <Link to="/admin" onClick={() => setMobileMenuOpen(false)} className="block px-4 py-3 rounded-xl text-lg font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors">Admin</Link>
@@ -133,6 +130,7 @@ function Layout({ children }) {
             <Link to="/blog" className="text-sm md:text-base text-white/70 hover:text-white transition-colors">Blog</Link>
             <Link to="/contact" className="text-sm md:text-base text-white/70 hover:text-white transition-colors">Contact</Link>
             <Link to="/projects" className="text-sm md:text-base text-white/70 hover:text-white transition-colors">Projects</Link>
+            <Link to="/skills" className="text-sm md:text-base text-white/70 hover:text-white transition-colors">Skills</Link>
           </div>
 
           <p className="text-center text-white/50 text-xs md:text-sm">
@@ -152,10 +150,13 @@ export default function App() {
     // Check auth status on app load
     dispatch(checkAuth());
   }, [dispatch]);
-  
+
   useEffect(() => {
-    trackEvent("page_view");
-  }, [location]);
+    // Do not count admin pages in public analytics
+    if (!location.pathname.startsWith("/admin")) {
+      trackEvent("page_view");
+    }
+  }, [location.pathname]);
 
   return (
     <Routes>

@@ -8,6 +8,7 @@ import { fetchResume } from "../store/slices/resume.js";
 import { fetchBlogs } from "../store/slices/blog.js";
 import { Link } from "react-router-dom";
 import { getApiUrl } from "../lib/api.js";
+import { trackEvent } from "../lib/analytics.js";
 import { FileText, ArrowRight, Code, Monitor, Zap, Star, Check } from "../shared/components/Icons.jsx";
 import CodeBlock from "../shared/components/CodeBlock.jsx";
 import ProjectCard from "../shared/components/ProjectCard.jsx";
@@ -35,7 +36,7 @@ export default function Home() {
   const dispatch = useDispatch();
   const profile = useSelector((s) => s.profile.data);
   const [skills, setSkills] = useState(null);
-  const [skillsStatus, setSkillsStatus] = useState("idle");
+  const [skillsStatus, setSkillsStatus] = useState("loading");
   const projects = useSelector((s) => s.projects.list);
   const projectsStatus = useSelector((s) => s.projects.status);
   const blogs = useSelector((s) => s.blog.list);
@@ -102,6 +103,36 @@ export default function Home() {
     if (element) element.scrollIntoView({ behavior: "smooth" });
   };
 
+  // Fetch the PDF as a blob so the download attribute is honoured even when
+  // the file is served from another origin (e.g. the API host / Cloudinary).
+  const handleResumeDownload = async (e) => {
+    e.preventDefault();
+    if (!resume?.path) return;
+    trackEvent("resume_download");
+    try {
+      const res = await fetch(resume.path);
+      if (!res.ok) throw new Error("download failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const safeVersion = (resume.version || "latest")
+        .trim()
+        .replace(/[^\w\- ]+/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-+|-+$/g, "") || "latest";
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `resume-${safeVersion}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback: let the browser navigate to the file directly
+      window.open(resume.path, "_blank", "noopener,noreferrer");
+    }
+  };
+
   useEffect(() => {
     dispatch(fetchProfile());
     dispatch(fetchProjects());
@@ -128,6 +159,12 @@ export default function Home() {
           console.error("Expected skillsData to be an array or object, got:", typeof skillsData, skillsData);
         }
         setSkills(groupedSkills);
+        // Default to the first non-empty category so the section never opens empty
+        const order = ["Frontend", "Backend", "Mobile", "DevOps", "Tooling"];
+        const firstNonEmpty =
+          order.find((c) => Array.isArray(groupedSkills[c]) && groupedSkills[c].length > 0) ||
+          Object.keys(groupedSkills).find((c) => Array.isArray(groupedSkills[c]) && groupedSkills[c].length > 0);
+        if (firstNonEmpty) setActiveSkillCategory(firstNonEmpty);
         setSkillsStatus("succeeded");
       } catch (error) {
         setSkillsStatus("failed");
@@ -198,7 +235,7 @@ export default function Home() {
       <section className="min-h-screen flex items-center bg-gradient-to-br from-primary-600 via-purple-600 to-pink-500 relative overflow-hidden">
         {/* Floating Circles */}
         <div className="absolute w-48 md:w-96 h-48 md:h-96 bg-white/10 rounded-full -top-24 md:-top-48 -right-24 md:-right-48 animate-float"></div>
-        <div className="absolute w-36 md:w-72 h-36 md:h-72 bg-white/10 rounded-full -bottom-18 md:-bottom-36 -left-18 md:-left-36 animate-float" style={{ animationDelay: '2s' }}></div>
+        <div className="absolute w-36 md:w-72 h-36 md:h-72 bg-white/10 rounded-full -bottom-[4.5rem] md:-bottom-36 -left-[4.5rem] md:-left-36 animate-float" style={{ animationDelay: '2s' }}></div>
         <div className="hidden md:block absolute w-48 h-48 bg-white/5 rounded-full top-1/2 left-1/2 animate-float" style={{ animationDelay: '4s' }}></div>
 
         <div className="container relative z-10">
@@ -524,7 +561,7 @@ export default function Home() {
                 </p>
                 <motion.a
                   href={resume.path}
-                  download
+                  onClick={handleResumeDownload}
                   whileHover={{ y: -4, scale: 1.03 }}
                   className="inline-flex items-center gap-2 md:gap-3 bg-white text-primary-600 px-4 sm:px-6 md:px-10 py-3 md:py-5 rounded-xl font-bold text-sm md:text-lg shadow-2xl relative z-10"
                 >
@@ -659,8 +696,12 @@ export default function Home() {
                   transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                   className="relative z-10"
                 >
-                  <div className="w-16 h-16 md:w-20 md:h-20 bg-gradient-to-br from-primary-600 to-purple-600 rounded-full flex items-center justify-center text-2xl md:text-4xl mx-auto mb-4 md:mb-8 shadow-xl">
-                    {testimonials[currentTestimonial].avatar}
+                  <div className="w-16 h-16 md:w-20 md:h-20 bg-gradient-to-br from-primary-600 to-purple-600 rounded-full flex items-center justify-center text-2xl md:text-4xl mx-auto mb-4 md:mb-8 shadow-xl text-white font-bold" aria-hidden="true">
+                    {testimonials[currentTestimonial].name
+                      .split(" ")
+                      .map((part) => part[0])
+                      .join("")
+                      .slice(0, 2)}
                   </div>
 
                   <p className="text-slate-600 text-base md:text-lg leading-relaxed mb-6 md:mb-8 italic max-w-3xl mx-auto">

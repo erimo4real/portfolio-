@@ -12,7 +12,7 @@ export default function PageHero({ badge, title, subtitle, backLink, compact = f
     >
       {/* Floating circles */}
       <div className="absolute w-48 md:w-96 h-48 md:h-96 bg-white/10 rounded-full -top-24 md:-top-48 -right-24 md:-right-48 animate-float"></div>
-      <div className="absolute w-36 md:w-72 h-36 md:h-72 bg-white/10 rounded-full -bottom-18 md:-bottom-36 -left-18 md:-left-36 animate-float" style={{ animationDelay: '2s' }}></div>
+      <div className="absolute w-36 md:w-72 h-36 md:h-72 bg-white/10 rounded-full -bottom-[4.5rem] md:-bottom-36 -left-[4.5rem] md:-left-36 animate-float" style={{ animationDelay: '2s' }}></div>
       <div className="hidden md:block absolute w-48 h-48 bg-white/5 rounded-full top-1/2 left-1/2 animate-float" style={{ animationDelay: '4s' }}></div>
 
       <div className="container relative z-10 py-14 md:py-20">

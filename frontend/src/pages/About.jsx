@@ -21,7 +21,7 @@ export default function About() {
   const dispatch = useDispatch();
   const profile = useSelector((s) => s.profile.data);
   const [skills, setSkills] = useState(null);
-  const [skillsStatus, setSkillsStatus] = useState("idle");
+  const [skillsStatus, setSkillsStatus] = useState("loading");
   const projects = useSelector((s) => s.projects.list);
   const blogs = useSelector((s) => s.blog.list);
 
@@ -62,6 +62,10 @@ export default function About() {
     (p.published === true || p.published === undefined) &&
     (p.status === "completed" || p.status === "in_progress")
   ) || [];
+
+  const hasSkills = Boolean(
+    skills && ["Frontend", "Backend", "Mobile", "DevOps", "Tooling"].some((c) => skills[c]?.length > 0)
+  );
 
   return (
     <div>
@@ -169,7 +173,7 @@ export default function About() {
             <div className="text-center py-12">
               <div className="spinner"></div>
             </div>
-          ) : skills && Object.keys(skills).length > 0 ? (
+          ) : hasSkills ? (
             <motion.div
               variants={staggerContainer}
               initial="hidden"

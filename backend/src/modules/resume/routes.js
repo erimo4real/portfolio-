@@ -1,16 +1,11 @@
 import express from "express";
 import multer from "multer";
-import path from "path";
-import { fileURLToPath } from "url";
 import { getPublicResume, adminCreateResume, adminListResumes, adminActivateResume, adminDeleteResume } from "./service.js";
 import { requireAdmin } from "../../middleware/auth.js";
-import { recordAudit } from "../audit/service.js";
 import { z } from "zod";
 import { validate } from "../../middleware/validate.js";
 import { v2 as cloudinary } from "cloudinary";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { logger } from "../../middleware/error.js";
 
 // Configure Cloudinary
 cloudinary.config({
@@ -19,15 +14,17 @@ cloudinary.config({
   api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
-// Upload to Cloudinary
-const uploadToCloudinary = (fileBuffer, resourceType = 'image', filenameOverride = null) => {
+// Upload a PDF as a Cloudinary "raw" resource.
+// Raw public IDs MUST include the file extension, otherwise Cloudinary serves
+// the file with no extension and a generic `application/octet-stream` type
+// (which makes the downloaded resume unusable on Windows/macOS).
+const uploadPdfToCloudinary = (fileBuffer, publicId) => {
   return new Promise((resolve, reject) => {
     cloudinary.uploader.upload_stream(
       {
-        folder: "portfolio/resumes",
-        resource_type: resourceType,
-        filename_override: filenameOverride,
-        unique_filename: true
+        resource_type: "raw",
+        public_id: publicId,
+        overwrite: false
       },
       (error, result) => {
         if (error) reject(error);
@@ -36,6 +33,9 @@ const uploadToCloudinary = (fileBuffer, resourceType = 'image', filenameOverride
     ).end(fileBuffer);
   });
 };
+
+const isPdfBuffer = (buffer) =>
+  Buffer.isBuffer(buffer) && buffer.subarray(0, 5).toString("latin1") === "%PDF-";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -70,22 +70,33 @@ resumeRouter.get("/admin", requireAdmin, validate(paginationQuery, "query"), asy
   }
 });
 
-const resumeCreateBody = z.object({ version: z.string().min(1) });
+const resumeCreateBody = z.object({ version: z.string().trim().min(1).max(100) });
 resumeRouter.post("/admin", requireAdmin, upload.single("file"), validate(resumeCreateBody), async (req, res, next) => {
   try {
     const { version } = req.body;
     if (!req.file) return res.status(400).json({ error: "PDF file required" });
-    
+    if (!isPdfBuffer(req.file.buffer)) {
+      return res.status(400).json({ error: "Only PDF files allowed" });
+    }
+
     let filePath;
     try {
-      const versionSlug = (version || "resume").trim().replace(/[^\w\- ]+/g, "").replace(/\s+/g, "-").replace(/-+/g, "-") || "resume";
-      const result = await uploadToCloudinary(req.file.buffer, 'raw', versionSlug);
+      const versionSlug = (version || "resume")
+        .trim()
+        .replace(/[^\w\- ]+/g, "")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-+|-+$/g, "") || "resume";
+      // Include the .pdf extension in the raw public ID so the Cloudinary URL
+      // ends in .pdf and is delivered with the correct filename/content type.
+      const publicId = `portfolio/resumes/${versionSlug}-${Date.now()}.pdf`;
+      const result = await uploadPdfToCloudinary(req.file.buffer, publicId);
       filePath = result.secure_url;
     } catch (uploadErr) {
-      console.error('Cloudinary upload error:', uploadErr);
+      logger.error({ err: uploadErr }, "Cloudinary upload error");
       return next(uploadErr);
     }
-    
+
     const created = await adminCreateResume({ version, path: filePath }, req.adminId);
     res.json(created);
   } catch (err) {

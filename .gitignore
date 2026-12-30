@@ -37,3 +37,6 @@ storage/
 # Frontend env
 frontend/.env
 frontend/.env.local
+
+# Local secrets / session dumps
+cookies.txt

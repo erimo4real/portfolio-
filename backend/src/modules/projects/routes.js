@@ -6,6 +6,7 @@ import { recordAudit } from "../audit/service.js";
 import { z } from "zod";
 import { validate } from "../../middleware/validate.js";
 import { v2 as cloudinary } from "cloudinary";
+import { parseJsonField, badRequest } from "../../lib/http.js";
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -29,13 +30,16 @@ const uploadToCloudinary = (fileBuffer) => {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 10 },
   fileFilter: (req, file, cb) => {
     const ok = ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype);
     if (ok) return cb(null, true);
-    cb(Object.assign(new Error("Only image files allowed"), { status: 400 }));
+    cb(Object.assign(new Error("Only JPEG, PNG or WebP images are allowed"), { status: 400 }));
   }
 });
+
+// URL fields accept a valid http(s)/any URL or an empty string (field cleared).
+const optionalUrl = z.union([z.literal(""), z.string().url()]).optional().transform((v) => (v === "" ? undefined : v));
 
 export const projectsRouter = express.Router();
 
@@ -77,13 +81,15 @@ const projectCreateBody = z.object({
   descriptionMarkdown: z.string().optional(),
   techStack: z.string().optional(),
   status: z.enum(["idea", "in_progress", "completed"]).optional(),
-  githubUrl: z.string().optional().or(z.string().url()),
-  demoUrl: z.string().optional().or(z.string().url()),
+  githubUrl: optionalUrl,
+  demoUrl: optionalUrl,
   featured: z.union([z.string(), z.boolean()]).optional(),
   published: z.union([z.string(), z.boolean()]).optional(),
   understanding: z.string().optional(),
   contribution: z.string().optional()
 });
+
+const toBool = (value) => value === true || value === "true";
 
 projectsRouter.post("/admin", requireAdmin, upload.array("images"), validate(projectCreateBody), async (req, res, next) => {
   try {
@@ -95,16 +101,10 @@ projectsRouter.post("/admin", requireAdmin, upload.array("images"), validate(pro
         images.push({ path: result.secure_url, order: i });
       }
     }
-    
-    let parsedTechStack = [];
-    if (techStack) {
-      try {
-        parsedTechStack = JSON.parse(techStack);
-      } catch (e) {
-        parsedTechStack = [];
-      }
-    }
-    
+
+    const parsedTechStack = parseJsonField(techStack, "techStack", []);
+    if (!Array.isArray(parsedTechStack)) throw badRequest('"techStack" must be a JSON array of strings');
+
     const created = await adminCreate({
       title,
       descriptionMarkdown,
@@ -112,8 +112,9 @@ projectsRouter.post("/admin", requireAdmin, upload.array("images"), validate(pro
       status,
       githubUrl,
       demoUrl,
-      featured: featured === "true" || featured === true,
-      published: published === "true" || published === true,
+      featured: toBool(featured),
+      // Leave undefined when omitted so the schema default (true) applies
+      published: published === undefined ? undefined : toBool(published),
       understanding,
       contribution,
       images: images.length > 0 ? images : []
@@ -131,29 +132,37 @@ const projectUpdateBody = z.object({
   descriptionMarkdown: z.string().optional(),
   techStack: z.string().optional(),
   status: z.enum(["idea", "in_progress", "completed"]).optional(),
-  githubUrl: z.string().url().optional(),
-  demoUrl: z.string().url().optional(),
+  githubUrl: optionalUrl,
+  demoUrl: optionalUrl,
   featured: z.union([z.string(), z.boolean()]).optional(),
   published: z.union([z.string(), z.boolean()]).optional(),
   understanding: z.string().optional(),
-  contribution: z.string().optional()
+  contribution: z.string().optional(),
+  // JSON array of image objects to keep (or [] to remove all)
+  existingImages: z.string().optional()
 });
 
 projectsRouter.put("/admin/:id", requireAdmin, upload.array("images"), validate(projectUpdateParams, "params"), validate(projectUpdateBody), async (req, res, next) => {
   try {
     const { id } = req.params;
     const { title, descriptionMarkdown, techStack, status, githubUrl, demoUrl, featured, published, understanding, contribution, existingImages } = req.body;
-    
-    // Parse existing images if provided
-    let existingImagesArray = [];
-    if (existingImages) {
-      try {
-        existingImagesArray = JSON.parse(existingImages);
-      } catch (e) {
-        existingImagesArray = [];
-      }
+
+    const parsedTechStack = techStack !== undefined
+      ? parseJsonField(techStack, "techStack", [])
+      : undefined;
+    if (parsedTechStack !== undefined && !Array.isArray(parsedTechStack)) {
+      throw badRequest('"techStack" must be a JSON array of strings');
     }
-    
+
+    // `existingImages` is only present when the client wants to set the image list.
+    // When omitted entirely, the current images are left untouched.
+    const imagesProvided = existingImages !== undefined || (req.files && req.files.length > 0);
+    let existingImagesArray = parseJsonField(existingImages, "existingImages", []);
+    if (!Array.isArray(existingImagesArray)) throw badRequest('"existingImages" must be a JSON array');
+    existingImagesArray = existingImagesArray
+      .filter((img) => img && typeof img.path === "string")
+      .map((img, i) => ({ path: img.path, order: i }));
+
     // Get new uploaded images
     const newImages = [];
     if (req.files && req.files.length > 0) {
@@ -162,23 +171,25 @@ projectsRouter.put("/admin/:id", requireAdmin, upload.array("images"), validate(
         newImages.push({ path: result.secure_url, order: existingImagesArray.length + i });
       }
     }
-    
-    // Combine existing and new images
-    const allImages = [...existingImagesArray, ...newImages];
-    
-    const updated = await adminUpdate(id, {
+
+    const updateData = {
       title,
       descriptionMarkdown,
-      techStack: techStack ? JSON.parse(techStack) : undefined,
+      techStack: parsedTechStack,
       status,
       githubUrl,
       demoUrl,
-      featured: typeof featured !== "undefined" ? featured === "true" || featured === true : undefined,
-      published: typeof published !== "undefined" ? published === "true" || published === true : undefined,
+      featured: typeof featured !== "undefined" ? toBool(featured) : undefined,
+      published: typeof published !== "undefined" ? toBool(published) : undefined,
       understanding,
-      contribution,
-      images: allImages.length > 0 ? allImages : undefined
-    });
+      contribution
+    };
+
+    if (imagesProvided) {
+      updateData.images = [...existingImagesArray, ...newImages];
+    }
+
+    const updated = await adminUpdate(id, updateData);
     await recordAudit(req.adminId, "update", "project", id, { title });
     res.json(updated);
   } catch (err) {

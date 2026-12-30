@@ -27,4 +27,6 @@ const ProjectSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+ProjectSchema.index({ published: 1, featured: -1, order: 1, updatedAt: -1 });
+
 export const Project = mongoose.model("Project", ProjectSchema);

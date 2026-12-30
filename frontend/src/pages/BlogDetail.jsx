@@ -4,6 +4,7 @@ import { useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { fetchBlogDetail } from "../store/slices/blog.js";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import PageHero from "../shared/components/PageHero.jsx";
 import { ArrowLeft } from "../shared/components/Icons.jsx";
 import { fadeUp, viewPort } from "../lib/animations.js";
@@ -55,12 +56,27 @@ export default function BlogDetail() {
   const { slug } = useParams();
   const dispatch = useDispatch();
   const detail = useSelector((s) => s.blog.detail);
+  const detailStatus = useSelector((s) => s.blog.detailStatus || "idle");
 
   useEffect(() => {
     dispatch(fetchBlogDetail(slug));
   }, [dispatch, slug]);
 
   if (!detail) {
+    if (detailStatus === "failed") {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center pt-16 text-center px-4">
+          <h1 className="text-3xl font-bold text-slate-900 mb-3">Post not found</h1>
+          <p className="text-slate-600 mb-8">This article doesn't exist or is no longer available.</p>
+          <Link
+            to="/blog"
+            className="inline-flex items-center gap-2 bg-primary-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-primary-700 transition-colors"
+          >
+            <ArrowLeft width="18" height="18" /> Back to Blog
+          </Link>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center pt-16">
         <div className="spinner"></div>
@@ -80,7 +96,7 @@ export default function BlogDetail() {
   const renderMarkdown = (md) => (
     <div
       className="blog-article"
-      dangerouslySetInnerHTML={{ __html: wrapTables(marked.parse(tabsToMarkdown(md))) }}
+      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(wrapTables(marked.parse(tabsToMarkdown(md)))) }}
     />
   );
 

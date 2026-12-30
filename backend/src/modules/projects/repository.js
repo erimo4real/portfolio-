@@ -29,11 +29,11 @@ export async function listAllProjects(opts = {}) {
 }
 
 export function setProjectPublished(id, value) {
-  return Project.findByIdAndUpdate(id, { published: value }, { new: true }).exec();
+  return Project.findByIdAndUpdate(id, { published: value }, { returnDocument: "after" }).exec();
 }
 
 export function setProjectFeatured(id, value) {
-  return Project.findByIdAndUpdate(id, { featured: value }, { new: true }).exec();
+  return Project.findByIdAndUpdate(id, { featured: value }, { returnDocument: "after" }).exec();
 }
 
 export async function reorderProjects(idOrder) {
@@ -49,7 +49,7 @@ export function createProject(data) {
 }
 
 export function updateProject(id, data) {
-  return Project.findByIdAndUpdate(id, data, { new: true }).exec();
+  return Project.findByIdAndUpdate(id, data, { returnDocument: "after" }).exec();
 }
 
 export function deleteProject(id) {

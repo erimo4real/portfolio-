@@ -8,6 +8,7 @@ const AdminSchema = new mongoose.Schema(
     passwordHash: { type: String },
     googleId: { type: String, index: true, unique: true, sparse: true },
     avatar: { type: String },
+    tokenVersion: { type: Number, default: 0 },
     resetTokenHash: { type: String },
     resetTokenExpiry: { type: Date }
   },

@@ -13,4 +13,6 @@ const BlogSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+BlogSchema.index({ published: 1, order: 1, createdAt: -1 });
+
 export const Blog = mongoose.model("Blog", BlogSchema);

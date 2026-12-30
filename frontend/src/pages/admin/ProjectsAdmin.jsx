@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { api } from "../../lib/api.js";
+import React, { useEffect, useRef, useState } from "react";
+import { api, getApiError } from "../../lib/api.js";
 import { AdminHeader, AdminStat, Field, EmptyState, Badge } from "../../features/admin/ui/adminKit.jsx";
 import { Star, Plus, X } from "../../shared/components/Icons.jsx";
 
@@ -37,37 +37,86 @@ export default function ProjectsAdmin() {
 
   useEffect(() => { load(); }, []);
 
+  // Track every blob URL we create so none leak when leaving the page
+  const objectUrlsRef = useRef([]);
+  const revokeAllPreviews = () => {
+    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    objectUrlsRef.current = [];
+  };
+  useEffect(() => () => {
+    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    objectUrlsRef.current = [];
+  }, []);
+
   const handleImageChange = (e) => {
     const files = Array.from(e.target.files);
     if (files.length > 0) {
-      const previews = files.map(file => URL.createObjectURL(file));
+      const previews = files.map((file) => URL.createObjectURL(file));
+      objectUrlsRef.current.push(...previews);
       setImagePreviews(prev => [...prev, ...previews]);
       setSelectedFiles(prev => [...prev, ...files]);
     }
+    // Allow selecting the same file again later
+    e.target.value = "";
   };
 
   const clearImagePreviews = () => {
-    imagePreviews.forEach(url => URL.revokeObjectURL(url));
+    revokeAllPreviews();
     setImagePreviews([]);
     setSelectedFiles([]);
   };
 
+  const emptyForm = {
+    title: "",
+    descriptionMarkdown: "",
+    techStack: "",
+    status: "idea",
+    githubUrl: "",
+    demoUrl: "",
+    featured: false,
+    published: true,
+    understanding: "",
+    contribution: ""
+  };
+
+  function resetForm() {
+    setEditingId(null);
+    setFormData(emptyForm);
+    setExistingImages([]);
+    revokeAllPreviews();
+    setImagePreviews([]);
+    setSelectedFiles([]);
+  }
+
   async function onCreate(e) {
     e.preventDefault();
+    // Validate tech stack JSON before sending so the server never sees garbage
+    const techStackRaw = formData.techStack.trim();
+    if (techStackRaw) {
+      try {
+        const parsed = JSON.parse(techStackRaw);
+        if (!Array.isArray(parsed)) throw new Error("not an array");
+      } catch {
+        alert('Tech Stack must be a valid JSON array, e.g. ["React", "Node.js"]');
+        return;
+      }
+    }
     setSaving(true);
     try {
+      const wasEditing = Boolean(editingId);
       const fd = new FormData();
       fd.append("title", formData.title);
       fd.append("descriptionMarkdown", formData.descriptionMarkdown);
       fd.append("techStack", formData.techStack);
       fd.append("status", formData.status);
-      fd.append("githubUrl", formData.githubUrl);
-      fd.append("demoUrl", formData.demoUrl);
+      if (formData.githubUrl?.trim()) fd.append("githubUrl", formData.githubUrl.trim());
+      if (formData.demoUrl?.trim()) fd.append("demoUrl", formData.demoUrl.trim());
       fd.append("featured", formData.featured);
       fd.append("published", formData.published);
       fd.append("understanding", formData.understanding);
       fd.append("contribution", formData.contribution);
-      if (editingId && existingImages.length > 0) {
+      if (editingId) {
+        // Always send the keep-list (even []) so removing images/clearing all works
         fd.append("existingImages", JSON.stringify(existingImages));
       }
       if (selectedFiles.length > 0) {
@@ -80,15 +129,11 @@ export default function ProjectsAdmin() {
       } else {
         await api.post("/projects/admin", fd);
       }
-      setEditingId(null);
-      setFormData({ title: "", descriptionMarkdown: "", techStack: "", status: "idea", githubUrl: "", demoUrl: "", featured: false, published: true, understanding: "", contribution: "" });
-      setExistingImages([]);
-      setImagePreviews([]);
-      setSelectedFiles([]);
+      resetForm();
       await load();
-      alert(editingId ? "Project updated!" : "Project created!");
+      alert(wasEditing ? "Project updated!" : "Project created!");
     } catch (err) {
-      alert("Failed to save: " + (err.response?.data?.message || err.message));
+      alert("Failed to save: " + getApiError(err, "Unknown error"));
     } finally {
       setSaving(false);
     }
@@ -114,23 +159,27 @@ export default function ProjectsAdmin() {
   }
 
   function handleCancel() {
-    setEditingId(null);
-    setFormData({ title: "", descriptionMarkdown: "", techStack: "", status: "idea", githubUrl: "", demoUrl: "", featured: false, published: true, understanding: "", contribution: "" });
-    setExistingImages([]);
-    setImagePreviews([]);
-    setSelectedFiles([]);
+    resetForm();
   }
 
   async function onDelete(id) {
     if (confirm("Delete this project?")) {
-      await api.delete(`/projects/admin/${id}`);
-      await load();
+      try {
+        await api.delete(`/projects/admin/${id}`);
+        await load();
+      } catch (err) {
+        alert("Delete failed: " + getApiError(err));
+      }
     }
   }
 
   async function togglePublish(id, currentStatus) {
-    await api.put(`/projects/admin/${id}`, { published: !currentStatus });
-    await load();
+    try {
+      await api.put(`/projects/admin/${id}`, { published: !currentStatus });
+      await load();
+    } catch (err) {
+      alert("Update failed: " + getApiError(err));
+    }
   }
 
   const statusBadge = (s) => {
@@ -238,7 +287,7 @@ export default function ProjectsAdmin() {
                 )}
                 {imagePreviews.length === 0 && (
                   <div className="border-2 border-dashed border-slate-600 rounded-xl p-6 text-center hover:border-indigo-500/40 transition-colors">
-                    <input name="images" type="file" multiple accept="image/*" className="hidden" id="project-images" onChange={handleImageChange} />
+                    <input name="images" type="file" multiple accept="image/jpeg,image/png,image/webp" className="hidden" id="project-images" onChange={handleImageChange} />
                     <label htmlFor="project-images" className="cursor-pointer">
                       <div className="text-sm font-medium text-slate-300">Click to upload images</div>
                       <div className="text-xs text-slate-500 mt-1">PNG, JPG up to 5MB each</div>

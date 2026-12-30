@@ -35,14 +35,16 @@ const uploadToCloudinary = (fileBuffer) => {
   });
 };
 
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
 const upload = multer({ 
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed'));
+      cb(Object.assign(new Error('Only JPEG, PNG or WebP images are allowed'), { status: 400 }));
     }
   }
 });
@@ -98,7 +100,7 @@ const profileCreateBody = z.object({
 
 profileRouter.post("/admin", requireAdmin, upload.single("image"), async (req, res, next) => {
   try {
-    const { headline, bioMarkdown, status, name } = req.body;
+    const { headline, bioMarkdown, status, name, removeImage } = req.body;
     
     let validatedHeadline = headline;
     if (!headline || headline.trim() === '') {
@@ -123,9 +125,11 @@ profileRouter.post("/admin", requireAdmin, upload.single("image"), async (req, r
         const result = await uploadToCloudinary(req.file.buffer);
         imagePath = result.secure_url;
       } catch (uploadErr) {
-        logger.error('Cloudinary upload error:', uploadErr);
+        logger.error({ err: uploadErr }, 'Cloudinary upload error');
         return next(uploadErr);
       }
+    } else if (removeImage === 'true' || removeImage === true) {
+      imagePath = null;
     }
     
     const created = await adminCreateProfile({ 
@@ -137,7 +141,7 @@ profileRouter.post("/admin", requireAdmin, upload.single("image"), async (req, r
     }, req.adminId);
     res.json(created);
   } catch (err) {
-    logger.error('Error in POST /profile/admin:', err);
+    logger.error({ err }, 'Error in POST /profile/admin');
     next(err);
   }
 });
@@ -164,7 +168,7 @@ profileRouter.put("/admin/:id", requireAdmin, upload.single("image"), validate(p
         const result = await uploadToCloudinary(req.file.buffer);
         updateData.imagePath = result.secure_url;
       } catch (uploadErr) {
-        logger.error('Cloudinary upload error:', uploadErr);
+        logger.error({ err: uploadErr }, 'Cloudinary upload error');
         return next(uploadErr);
       }
     } else if (removeImage === 'true' || removeImage === true) {
@@ -174,7 +178,7 @@ profileRouter.put("/admin/:id", requireAdmin, upload.single("image"), validate(p
     const updated = await adminUpdateProfile(id, updateData, req.adminId);
     res.json(updated);
   } catch (err) {
-    logger.error('Error in PUT /profile/admin/:id:', err);
+    logger.error({ err }, 'Error in PUT /profile/admin/:id');
     next(err);
   }
 });

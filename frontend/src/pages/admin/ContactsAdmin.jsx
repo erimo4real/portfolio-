@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api } from "../../lib/api.js";
+import { api, getApiError } from "../../lib/api.js";
 import { AdminHeader, AdminStat, EmptyState, Badge } from "../../features/admin/ui/adminKit.jsx";
 import { MessageSquare } from "../../shared/components/Icons.jsx";
 
@@ -22,14 +22,22 @@ export default function ContactsAdmin() {
 
   async function onDelete(id) {
     if (confirm("Delete this message?")) {
-      await api.delete(`/contact/admin/${id}`);
-      await load();
+      try {
+        await api.delete(`/contact/admin/${id}`);
+        await load();
+      } catch (err) {
+        alert("Delete failed: " + getApiError(err));
+      }
     }
   }
 
   async function toggleRead(id, currentReadStatus) {
-    await api.put(`/contact/admin/${id}`, { read: !currentReadStatus });
-    await load();
+    try {
+      await api.put(`/contact/admin/${id}`, { read: !currentReadStatus });
+      await load();
+    } catch (err) {
+      alert("Update failed: " + getApiError(err));
+    }
   }
 
   const stats = {

@@ -3,24 +3,38 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import { findAdminByEmailOrPhone, findAdminByGoogleId, findAdminByEmail, createAdmin, updateAdminGoogleId, findAdminByResetTokenHash, updateAdminResetToken, clearAdminResetToken, updateAdminPassword } from "./repository.js";
+import { findAdminByEmailOrPhone, findAdminByGoogleId, findAdminByEmail, createAdmin, updateAdminGoogleId, findAdminByResetTokenHash, updateAdminResetToken, updateAdminPassword } from "./repository.js";
 import { sendPasswordResetEmail } from "../../lib/email.js";
 
 // Login function - validates credentials and generates JWT token
 // Parameters: identifier (email or phone), password, rememberMe (boolean)
 // rememberMe=true: 7-day token, rememberMe=false: 1-hour token
 // Returns: JWT token and admin info
+function signAdminToken(admin, expiresIn) {
+  return jwt.sign(
+    { sub: admin.id, role: "admin", tv: admin.tokenVersion || 0 },
+    process.env.JWT_SECRET,
+    { expiresIn }
+  );
+}
+
 export async function login(identifier, password, rememberMe) {
-  // Find admin by email or phone
+  // Find admin by email or phone (emails are matched case-insensitively)
   const admin = await findAdminByEmailOrPhone(identifier);
-  if (!admin) throw Object.assign(new Error("Invalid credentials"), { status: 401 });
+  // Google-only accounts have no password hash; treat them like bad credentials
+  if (!admin || !admin.passwordHash) {
+    throw Object.assign(new Error("Invalid credentials"), { status: 401 });
+  }
   // Compare provided password with stored hash
   const ok = await bcrypt.compare(password, admin.passwordHash);
   if (!ok) throw Object.assign(new Error("Invalid credentials"), { status: 401 });
   const expiresIn = rememberMe ? "7d" : "1h";
-  const token = jwt.sign({ sub: admin.id, role: "admin" }, process.env.JWT_SECRET, { expiresIn });
+  const token = signAdminToken(admin, expiresIn);
   // Return token and sanitized admin data
-  return { token, admin: { id: admin.id, email: admin.email, phone: admin.phone } };
+  return {
+    token,
+    admin: { id: admin.id, email: admin.email, phone: admin.phone, name: admin.name || "" }
+  };
 }
 
 export async function requestPasswordReset(identifier) {
@@ -64,7 +78,7 @@ export async function resetPassword(rawToken, newPassword) {
   }
   
   const hash = await bcrypt.hash(newPassword, 10);
-  await clearAdminResetToken(admin.id);
+  // Clears the reset token and bumps tokenVersion in one atomic update
   await updateAdminPassword(admin.id, hash);
   
   return { message: "Password reset successful" };
@@ -74,11 +88,13 @@ export async function resetPassword(rawToken, newPassword) {
 // Parameters: identifier (email or phone), password
 // Returns: created or existing admin
 export async function bootstrapAdmin(identifier, password) {
-  // Check if admin already exists
-  const existing = await findAdminByEmailOrPhone(identifier);
-  if (existing) return existing;
   // Hash password for storage
   const hash = await bcrypt.hash(password, 10);
+  const existing = await findAdminByEmailOrPhone(identifier);
+  if (existing) {
+    // Operator explicitly passed a new password: apply it and invalidate old sessions
+    return updateAdminPassword(existing.id, hash);
+  }
   let email = undefined;
   let phone = undefined;
   // Determine if identifier is email or phone
@@ -108,18 +124,27 @@ export async function registerAdmin(identifier, password, name) {
     phone = identifier;
   }
   
-  // Create new admin account
-  const admin = await createAdmin({ email, phone, name, passwordHash: hash });
-  return { id: admin.id, email: admin.email, phone: admin.phone, name: admin.name };
+  // Create new admin account (handle a concurrent duplicate cleanly)
+  try {
+    const admin = await createAdmin({ email, phone, name, passwordHash: hash });
+    return { id: admin.id, email: admin.email, phone: admin.phone, name: admin.name };
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw Object.assign(new Error("An account with this email or phone already exists"), { status: 400 });
+    }
+    throw err;
+  }
 }
 
 export async function googleLogin(profile) {
-  const { googleId, emails, photos, displayName } = profile;
+  const { googleId, emails, photos } = profile;
   const email = emails?.[0]?.value;
   const avatar = photos?.[0]?.value;
-  
+
+  // Only existing admins may sign in with Google. Never auto-create an admin
+  // from an arbitrary Google account.
   let admin = await findAdminByGoogleId(googleId);
-  
+
   if (admin) {
     if (avatar && admin.avatar !== avatar) {
       admin.avatar = avatar;
@@ -128,33 +153,24 @@ export async function googleLogin(profile) {
   } else if (email) {
     const existingByEmail = await findAdminByEmail(email);
     if (existingByEmail) {
+      // Google has verified the email belongs to this person, so link the account.
       admin = await updateAdminGoogleId(existingByEmail.id, googleId, avatar);
-    } else {
-      admin = await createAdmin({ 
-        email, 
-        googleId, 
-        name: displayName, 
-        avatar,
-        passwordHash: null
-      });
     }
-  } else {
-    throw Object.assign(new Error("Google account must have an email"), { status: 400 });
   }
-  
+
   if (!admin) {
-    throw Object.assign(new Error("Failed to process Google login"), { status: 500 });
+    throw Object.assign(new Error("This Google account is not authorised to sign in"), { status: 403 });
   }
-  
-  const token = jwt.sign({ sub: admin.id, role: "admin" }, process.env.JWT_SECRET, { expiresIn: "7d" });
-  
-  return { 
-    token, 
-    admin: { 
-      id: admin.id, 
-      email: admin.email, 
+
+  const token = signAdminToken(admin, "7d");
+
+  return {
+    token,
+    admin: {
+      id: admin.id,
+      email: admin.email,
       name: admin.name,
-      avatar: admin.avatar 
-    } 
+      avatar: admin.avatar
+    }
   };
 }

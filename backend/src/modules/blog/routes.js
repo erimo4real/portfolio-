@@ -119,7 +119,7 @@ blogRouter.put("/admin/:id", requireAdmin, upload.single("image"), validate(blog
     if (published !== undefined) {
       updateData.published = published === true || published === "true" ? true : false;
     }
-    if (order) updateData.order = parseInt(order, 10);
+    if (order !== undefined && order !== "") updateData.order = parseInt(order, 10);
     const updated = await adminUpdateBlog(req.params.id, updateData, req.adminId);
     res.json(updated);
   } catch (err) {

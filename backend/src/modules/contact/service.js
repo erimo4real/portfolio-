@@ -1,4 +1,5 @@
-import { createMessage, listMessages, listUnreadMessages, getMessageById, updateMessage, deleteMessage } from "./repository.js";
+import { createMessage, listMessages, listUnreadMessages, updateMessage, deleteMessage } from "./repository.js";
+import { or404 } from "../../lib/http.js";
 
 export function submitContact(data) {
   return createMessage(data);
@@ -16,12 +17,13 @@ export async function adminListContacts(opts) {
 }
 
 export async function adminUpdateContact(id, data) {
-  const updated = await updateMessage(id, data);
+  const updated = or404(await updateMessage(id, data), "Message not found");
   return { ...updated.toObject(), id: updated._id.toString() };
 }
 
 export async function adminDeleteContact(id) {
-  await deleteMessage(id);
+  const removed = await deleteMessage(id);
+  or404(removed, "Message not found");
 }
 
 export async function adminGetUnread() {

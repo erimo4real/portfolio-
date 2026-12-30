@@ -2,13 +2,13 @@ export function getVideoEmbedUrl(url) {
   if (!url) return null;
   
   // YouTube - standard URLs
-  const youtubeMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\s]+)/);
+  const youtubeMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]+)/);
   if (youtubeMatch) {
     return `https://www.youtube.com/embed/${youtubeMatch[1]}`;
   }
   
   // YouTube Shorts
-  const youtubeShortsMatch = url.match(/youtube\.com\/shorts\/([^&\s]+)/);
+  const youtubeShortsMatch = url.match(/youtube\.com\/shorts\/([A-Za-z0-9_-]+)/);
   if (youtubeShortsMatch) {
     return `https://www.youtube.com/embed/${youtubeShortsMatch[1]}`;
   }
@@ -44,7 +44,7 @@ export function getVideoEmbedUrl(url) {
   }
   
   // Instagram
-  const instagramMatch = url.match(/instagram\.com\/p\/([^\/]+)/);
+  const instagramMatch = url.match(/instagram\.com\/(?:p|reel)\/([A-Za-z0-9_-]+)/);
   if (instagramMatch) {
     return `https://www.instagram.com/p/${instagramMatch[1]}/embed`;
   }
@@ -56,7 +56,7 @@ export function getVideoEmbedUrl(url) {
   }
   
   // Dailymotion
-  const dailymotionMatch = url.match(/dailymotion\.com\/video\/([^\-_]+)/);
+  const dailymotionMatch = url.match(/dailymotion\.com\/video\/([A-Za-z0-9]+)/);
   if (dailymotionMatch) {
     return `https://www.dailymotion.com/embed/video/${dailymotionMatch[1]}`;
   }

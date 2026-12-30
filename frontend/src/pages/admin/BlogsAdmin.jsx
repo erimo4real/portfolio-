@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { api } from "../../lib/api.js";
+import React, { useEffect, useRef, useState } from "react";
+import { api, getApiError } from "../../lib/api.js";
 import { AdminHeader, AdminStat, Field, EmptyState, Badge } from "../../features/admin/ui/adminKit.jsx";
 import { FileText, Plus, X } from "../../shared/components/Icons.jsx";
 
@@ -25,37 +25,66 @@ export default function BlogsAdmin() {
 
   useEffect(() => { load(); }, []);
 
+  const objectUrlRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const revokePreview = () => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+  };
+  // Revoke any pending blob URL when leaving the page
+  useEffect(() => () => {
+    if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+  }, []);
+
   const handleImageChange = (e) => {
     const file = e.target.files[0];
-    if (file) setImagePreview(URL.createObjectURL(file));
+    revokePreview();
+    if (file) {
+      const url = URL.createObjectURL(file);
+      objectUrlRef.current = url;
+      setImagePreview(url);
+    } else {
+      setImagePreview(null);
+    }
+  };
+
+  const handleRemoveImage = () => {
+    revokePreview();
+    setImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   async function onCreate(e) {
     e.preventDefault();
+    const form = e.currentTarget;
     setSaving(true);
     try {
+      const wasEditing = Boolean(editingId);
       const fd = new FormData();
       fd.append("title", formData.title);
       fd.append("markdown", formData.markdown);
       fd.append("videoUrl", formData.videoUrl);
       fd.append("published", formData.published);
-      if (imagePreview) {
-        const fileInput = e.target.querySelector('input[name="image"]');
-        if (fileInput && fileInput.files[0]) fd.append("image", fileInput.files[0]);
+      if (fileInputRef.current?.files?.[0]) {
+        fd.append("image", fileInputRef.current.files[0]);
       }
       if (editingId) {
         await api.put(`/blog/admin/${editingId}`, fd);
-        setEditingId(null);
       } else {
         await api.post("/blog/admin", fd);
       }
+      revokePreview();
+      if (form) form.reset();
+      setEditingId(null);
       setFormData({ title: "", markdown: "", videoUrl: "", published: false });
       setImagePreview(null);
       setExistingImage(null);
       await load();
-      alert(editingId ? "Blog updated!" : "Blog created!");
+      alert(wasEditing ? "Blog updated!" : "Blog created!");
     } catch (err) {
-      alert("Error: " + (err.response?.data?.message || err.message));
+      alert("Error: " + getApiError(err, "Could not save the post"));
     } finally {
       setSaving(false);
     }
@@ -65,26 +94,36 @@ export default function BlogsAdmin() {
     setEditingId(blog.id);
     setFormData({ title: blog.title, markdown: blog.markdown || "", videoUrl: blog.videoUrl || "", published: blog.published || false });
     setExistingImage(blog.image || null);
+    revokePreview();
     setImagePreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function handleCancel() {
     setEditingId(null);
     setFormData({ title: "", markdown: "", videoUrl: "", published: false });
-    setImagePreview(null);
+    handleRemoveImage();
     setExistingImage(null);
   }
 
   async function onDelete(id) {
     if (confirm("Delete this post?")) {
-      await api.delete(`/blog/admin/${id}`);
-      await load();
+      try {
+        await api.delete(`/blog/admin/${id}`);
+        await load();
+      } catch (err) {
+        alert("Delete failed: " + getApiError(err));
+      }
     }
   }
 
   async function togglePublish(id, currentStatus) {
-    await api.put(`/blog/admin/${id}`, { published: !currentStatus });
-    await load();
+    try {
+      await api.put(`/blog/admin/${id}`, { published: !currentStatus });
+      await load();
+    } catch (err) {
+      alert("Update failed: " + getApiError(err));
+    }
   }
 
   const stats = {
@@ -133,7 +172,7 @@ export default function BlogsAdmin() {
               {imagePreview && (
                 <div className="mb-3">
                   <img src={imagePreview} alt="Preview" className="w-full h-40 object-cover rounded-xl border border-slate-700" />
-                  <button type="button" onClick={() => setImagePreview(null)} className="text-sm text-red-400 hover:text-red-300 mt-1">Remove</button>
+                  <button type="button" onClick={handleRemoveImage} className="text-sm text-red-400 hover:text-red-300 mt-1">Remove</button>
                 </div>
               )}
               {!imagePreview && existingImage && (
@@ -141,7 +180,7 @@ export default function BlogsAdmin() {
                   <img src={existingImage} alt="Current" className="w-full h-40 object-cover rounded-xl border border-slate-700" />
                 </div>
               )}
-              <input type="file" name="image" accept="image/*" onChange={handleImageChange} className="admin-input file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-500/10 file:text-indigo-300 hover:file:bg-indigo-500/20 file:cursor-pointer cursor-pointer" />
+              <input ref={fileInputRef} type="file" name="image" accept="image/jpeg,image/png,image/webp" onChange={handleImageChange} className="admin-input file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-500/10 file:text-indigo-300 hover:file:bg-indigo-500/20 file:cursor-pointer cursor-pointer" />
             </Field>
             <Field label="Video URL">
               <input value={formData.videoUrl} onChange={(e) => setFormData({...formData, videoUrl: e.target.value})} placeholder="YouTube, TikTok, Vimeo..." className="admin-input" />

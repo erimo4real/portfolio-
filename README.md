@@ -18,7 +18,14 @@ npm run dev
 
 **Open:** http://localhost:5173  
 **Admin:** http://localhost:5173/admin/login  
-**Default Login:** admin@example.com / admin123
+
+**Create the first admin** (there is no default login):
+
+```bash
+cd backend
+cp .env.example .env   # then fill in a strong JWT_SECRET
+npm run seed:admin -- you@example.com "a-strong-password"
+```
 
 ---
 

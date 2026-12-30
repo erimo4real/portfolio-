@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api } from "../../../lib/api.js";
+import { api, getApiError } from "../../../lib/api.js";
 import { AdminHeader, AdminStat, Field, EmptyState, Switch } from "./adminKit.jsx";
 import { Code, Plus, X } from "../../../shared/components/Icons.jsx";
 
@@ -36,16 +36,21 @@ export default function SkillsManagement() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
+      const payload = {
+        name: formData.name.trim(),
+        category: formData.category,
+        published: Boolean(formData.published)
+      };
       if (editingId) {
-        await api.put(`/skills/admin/${editingId}`, formData);
+        await api.put(`/skills/admin/${editingId}`, payload);
       } else {
-        await api.post("/skills/admin", formData);
+        await api.post("/skills/admin", payload);
       }
       setFormData({ name: "", category: "Frontend", published: true });
       setEditingId(null);
       await loadSkills();
     } catch (err) {
-      alert("Error: " + (err.response?.data?.message || err.message));
+      alert("Error: " + getApiError(err, "Could not save skill"));
     }
   };
 
@@ -60,7 +65,7 @@ export default function SkillsManagement() {
       await api.delete(`/skills/admin/${id}`);
       await loadSkills();
     } catch (err) {
-      alert("Error: " + (err.response?.data?.message || err.message));
+      alert("Error: " + getApiError(err, "Could not delete skill"));
     }
   };
 
